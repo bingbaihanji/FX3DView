@@ -28,6 +28,11 @@ public final class CameraConfig {
     public static final double INITIAL_DISTANCE = -80.0;
 
     /**
+     * 适应视图时在包围球外留出的边距系数
+     */
+    public static final double FIT_MARGIN = 1.2;
+
+    /**
      * 相机初始X轴旋转角度(度)
      */
     public static final double INITIAL_X_ANGLE = 0.0;

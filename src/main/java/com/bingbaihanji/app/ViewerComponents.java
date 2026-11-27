@@ -10,6 +10,7 @@ import com.bingbaihanji.loading.ImporterRegistry;
 import com.bingbaihanji.loading.ModelLoadService;
 import com.bingbaihanji.menu.MenuEvent;
 import com.bingbaihanji.menu.MenuNode;
+import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
 import com.bingbaihanji.ui.MainLayout;
 import com.bingbaihanji.ui.ModelInfoPanel;
@@ -25,6 +26,8 @@ import com.bingbaihanji.view.ViewingAxes;
  * @author bingbaihanji
  */
 class ViewerComponents {
+
+    ModelPresentation presentation;
 
     Scene3DManager sceneManager;
 

@@ -1,4 +1,4 @@
-package com.bingbaihanji.menu;
+package com.bingbaihanji.scene;
 
 /**
  * 着色模式枚举

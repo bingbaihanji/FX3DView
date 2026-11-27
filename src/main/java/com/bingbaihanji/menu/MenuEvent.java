@@ -7,16 +7,14 @@ import com.bingbaihanji.loading.ImporterRegistry;
 import com.bingbaihanji.loading.ModelLoadService;
 import com.bingbaihanji.rotation.MatrixRotation;
 import com.bingbaihanji.rotation.QuaternionRotation;
+import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
+import com.bingbaihanji.scene.ShadingMode;
 import com.bingbaihanji.ui.MainLayout;
 import com.bingbaihanji.view.ViewingAxes;
 import javafx.concurrent.Task;
 import javafx.scene.Group;
-import javafx.scene.Node;
 import javafx.scene.SubScene;
-import javafx.scene.shape.CullFace;
-import javafx.scene.shape.DrawMode;
-import javafx.scene.shape.MeshView;
 import javafx.scene.transform.Affine;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
@@ -42,9 +40,14 @@ import java.util.function.Consumer;
 public class MenuEvent {
 
     /**
+     * 共享展示状态
+     */
+    private final ModelPresentation presentation;
+
+    /**
      * 着色模式处理器
      */
-    private final ShadingHandler shadingHandler = new ShadingHandler();
+    private final ShadingHandler shadingHandler;
 
     /**
      * 截图处理器
@@ -61,56 +64,12 @@ public class MenuEvent {
      */
     private final LightingEventHandler lightingEventHandler = new LightingEventHandler();
 
-    /**
-     * 是否为线框模式
-     */
-    private boolean isDrawModeIsLINE = false;
-
-    /**
-     * 是否进行背面剔除
-     */
-    private boolean isCullFace = false;
+    public MenuEvent(ModelPresentation presentation) {
+        this.presentation = presentation;
+        this.shadingHandler = new ShadingHandler(presentation);
+    }
 
     // ==================== 菜单事件注册方法(委托给Handler) ====================
-
-    /**
-     * 递归遍历设置DrawMode
-     */
-    private static void traverseAndSetDrawMode(Node node, DrawMode targetMode) {
-        if (node instanceof MeshView meshView) {
-            meshView.setDrawMode(targetMode);
-        } else if (node instanceof Group group) {
-            for (Node child : group.getChildren()) {
-                traverseAndSetDrawMode(child, targetMode);
-            }
-        }
-    }
-
-    /**
-     * 递归查找所有MeshView并执行回调
-     */
-    private static void traverseAllMeshViews(Node node, Consumer<MeshView> callback) {
-        if (node instanceof MeshView meshView) {
-            callback.accept(meshView);
-        } else if (node instanceof Group group) {
-            for (Node child : group.getChildren()) {
-                traverseAllMeshViews(child, callback);
-            }
-        }
-    }
-
-    /**
-     * 递归遍历设置PolygonMeshView的CullFace
-     */
-    private static void traverseAndSetCullFace(Node node, CullFace targetCullFace) {
-        if (node instanceof com.bingbaihanji.loading.PolygonMeshView polygonMeshView) {
-            polygonMeshView.setCullFace(targetCullFace);
-        } else if (node instanceof Group group) {
-            for (Node child : group.getChildren()) {
-                traverseAndSetCullFace(child, targetCullFace);
-            }
-        }
-    }
 
     /**
      * 导入3D模型(含进度回调,动态构建文件过滤器)
@@ -192,9 +151,21 @@ public class MenuEvent {
 
     /**
      * 线框菜单
+     * <p>
+     * 作为着色模式 WIREFRAME 的快捷入口，避免维护第二套线框状态。
+     * </p>
      */
-    public void menuSetDrawMode(MenuNode menuNode, Group world) {
-        menuNode.getWireframes().setOnAction(event -> setModelDrawMode(world));
+    public void menuSetDrawMode(MenuNode menuNode) {
+        menuNode.getWireframes().setOnAction(event -> {
+            if (presentation.getShadingMode() == ShadingMode.WIREFRAME) {
+                presentation.setShadingMode(ShadingMode.TEXTURED);
+                menuNode.getTexturedMode().setSelected(true);
+            } else {
+                presentation.setShadingMode(ShadingMode.WIREFRAME);
+                menuNode.getWireframeMode().setSelected(true);
+            }
+            log.info("着色模式: {}", presentation.getShadingMode());
+        });
     }
 
     /**
@@ -239,9 +210,16 @@ public class MenuEvent {
 
     /**
      * 背面剔除菜单
+     * <p>
+     * CheckMenuItem 会自动切换勾选状态，这里以它的选中状态作为目标状态。
+     * </p>
      */
-    public void menuToggleBackFaceCulling(MenuNode menuNode, Group moleculeGroup) {
-        menuNode.getBackFaceCullingToggle().setOnAction(event -> setCullFace(moleculeGroup));
+    public void menuToggleBackFaceCulling(MenuNode menuNode) {
+        menuNode.getBackFaceCullingToggle().setOnAction(event -> {
+            boolean enabled = menuNode.getBackFaceCullingToggle().isSelected();
+            presentation.setCullFaceEnabled(enabled);
+            log.info(enabled ? "背面剔除已开启" : "背面剔除已关闭");
+        });
     }
 
     /**
@@ -291,7 +269,14 @@ public class MenuEvent {
      * 正交投影切换菜单
      */
     public void menuToggleOrtho(MenuNode menuNode, CameraSystem cameraSystem, SubScene subScene) {
-        menuNode.getOrthoToggle().setOnAction(event -> cameraSystem.toggleProjection(subScene));
+        menuNode.getOrthoToggle().setOnAction(event -> {
+            if (subScene.getScene() == null) {
+                log.warn("多视口模式下不支持正交投影");
+                menuNode.getOrthoToggle().setSelected(cameraSystem.isOrthographic());
+                return;
+            }
+            cameraSystem.toggleProjection(subScene);
+        });
     }
 
     /**
@@ -356,7 +341,7 @@ public class MenuEvent {
      * 清空模型菜单
      * <p>
      * 清空当前加载的模型,包围盒和法线可视化,
-     * 重置线框/背面剔除等内部状态.
+     * 重置展示状态. 模型卸载后的多视口刷新由清空回调负责.
      * </p>
      *
      * @param menuNode     菜单节点
@@ -365,11 +350,8 @@ public class MenuEvent {
      */
     public void menuClearModel(MenuNode menuNode, Scene3DManager sceneManager, Runnable onCleared) {
         menuNode.getClearModel().setOnAction(event -> {
-            resetModelVisualization(menuNode, sceneManager.getMoleculeGroup(), sceneManager.getWorld());
+            resetModelVisualization(menuNode);
             sceneManager.clearModel();
-            // 重置内部状态
-            isDrawModeIsLINE = false;
-            isCullFace = false;
             if (onCleared != null) {
                 onCleared.run();
             }
@@ -382,54 +364,47 @@ public class MenuEvent {
     /**
      * 着色模式菜单(委托给 ShadingHandler)
      */
-    public void setupShadingModes(MenuNode menuNode, Group moleculeGroup) {
-        shadingHandler.setupShadingModes(menuNode, moleculeGroup);
+    public void setupShadingModes(MenuNode menuNode) {
+        shadingHandler.setupShadingModes(menuNode);
     }
 
     /**
-     * 重置依赖当前模型节点的临时可视化状态.
+     * 重置依赖当前模型节点的临时可视化状态, 并同步菜单勾选.
+     * <p>
+     * 展示状态全部由 ModelPresentation 统一应用, 这里只重置状态值.
+     * </p>
      */
-    public void resetModelVisualization(Group moleculeGroup, Group renderParent) {
+    public void resetModelVisualization(MenuNode menuNode) {
         pointCloudHandler.reset();
-        shadingHandler.reset(moleculeGroup);
-    }
-
-    /**
-     * 重置模型可视化状态并同步菜单勾选.
-     */
-    public void resetModelVisualization(MenuNode menuNode, Group moleculeGroup, Group renderParent) {
-        resetModelVisualization(moleculeGroup, renderParent);
-        isDrawModeIsLINE = false;
-        isCullFace = false;
+        presentation.resetModelState();
         menuNode.getTexturedMode().setSelected(true);
         menuNode.getBackFaceCullingToggle().setSelected(false);
     }
 
     /**
-     * 切换线框/实体渲染模式
-     * <p>
-     * 递归遍历所有子节点,统一切换MeshView的DrawMode
-     * </p>
+     * 多视口模式下禁用暂不支持的功能, 并同步多视口菜单勾选状态.
      */
-    public void setModelDrawMode(Group modelGroup) {
-        DrawMode targetMode = isDrawModeIsLINE ? DrawMode.FILL : DrawMode.LINE;
-        traverseAndSetDrawMode(modelGroup, targetMode);
-        isDrawModeIsLINE = !isDrawModeIsLINE;
-        log.info(isDrawModeIsLINE ? "线框模式" : "面模式");
+    public void applyMultiViewportMenuState(MenuNode menuNode, boolean multiViewport) {
+        menuNode.getPlotsMode().setDisable(multiViewport);
+        menuNode.getBoundingBoxToggle().setDisable(multiViewport);
+        menuNode.getNormalToggle().setDisable(multiViewport);
+        menuNode.getOrthoToggle().setDisable(multiViewport);
+        menuNode.getDirectionalLightToggle().setDisable(multiViewport);
+        menuNode.getDirectionalLight().setDisable(multiViewport);
+        menuNode.getScreenshots().setDisable(multiViewport);
+        menuNode.getSetBackgroundColor().setDisable(multiViewport);
+        menuNode.getMultiViewToggle().setSelected(multiViewport);
     }
 
     /**
-     * 切换背面剔除模式
+     * 进入多视口前关闭点云模式, 避免克隆出隐藏网格与点云混杂的状态.
      */
-    public void setCullFace(Group modelGroup) {
-        isCullFace = !isCullFace;
-        CullFace targetCullFace = isCullFace ? CullFace.BACK : CullFace.NONE;
-
-        log.info(isCullFace ? "背面剔除已开启" : "背面剔除已关闭");
-
-        traverseAllMeshViews(modelGroup, meshView ->
-                meshView.setCullFace(targetCullFace));
-
-        traverseAndSetCullFace(modelGroup, targetCullFace);
+    public void resetPointCloudMode() {
+        boolean wasDotPlotMode = pointCloudHandler.isDotPlotMode();
+        pointCloudHandler.reset();
+        if (wasDotPlotMode) {
+            // 点云隐藏的原网格恢复可见后，重新应用一次当前着色/叠加状态
+            presentation.applyAll();
+        }
     }
 }

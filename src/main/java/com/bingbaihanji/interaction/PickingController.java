@@ -27,6 +27,9 @@ public class PickingController {
     // 记录原始 DrawMode(用于还原)
     private DrawMode pickedOldDrawMode;
 
+    // 记录原始 CullFace(用于还原)
+    private CullFace pickedOldCullFace;
+
 
     // 选中模型高亮(状态型,高对比,不依赖光照)
 
@@ -44,6 +47,7 @@ public class PickingController {
         pickedMesh = mesh;
         pickedOldMaterial = mesh.getMaterial();
         pickedOldDrawMode = mesh.getDrawMode();
+        pickedOldCullFace = mesh.getCullFace();
         pickedWireframe = false;
 
         // ===== 构建"选中态材质" =====
@@ -86,12 +90,15 @@ public class PickingController {
         pickedMesh.setScaleY(1.0);
         pickedMesh.setScaleZ(1.0);
 
-        // 恢复背面剔除
-        pickedMesh.setCullFace(CullFace.BACK);
+        // 恢复背面剔除到选中前的状态
+        if (pickedOldCullFace != null) {
+            pickedMesh.setCullFace(pickedOldCullFace);
+        }
 
         pickedMesh = null;
         pickedOldMaterial = null;
         pickedOldDrawMode = null;
+        pickedOldCullFace = null;
         pickedWireframe = false;
     }
 
@@ -122,7 +129,7 @@ public class PickingController {
 
             // 还原实体模式,但保持高亮状态
             pickedMesh.setDrawMode(pickedOldDrawMode);
-            pickedMesh.setCullFace(CullFace.BACK);
+            pickedMesh.setCullFace(pickedOldCullFace != null ? pickedOldCullFace : CullFace.NONE);
 
             // 恢复高亮材质(橙色),而不是原始材质
             PhongMaterial selectedMat = new PhongMaterial();

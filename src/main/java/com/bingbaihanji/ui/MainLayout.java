@@ -3,8 +3,10 @@ package com.bingbaihanji.ui;
 import com.bingbaihanji.camera.CameraSystem;
 import com.bingbaihanji.interaction.MouseInteraction;
 import com.bingbaihanji.interaction.PickingController;
+import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
 import com.bingbaihanji.view.ViewingAxes;
+import javafx.geometry.Bounds;
 import javafx.scene.Group;
 import javafx.scene.SceneAntialiasing;
 import javafx.scene.SubScene;
@@ -13,6 +15,8 @@ import javafx.scene.control.MenuBar;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
+
+import java.util.function.Consumer;
 
 /**
  * 主布局管理器
@@ -50,9 +54,26 @@ public class MainLayout {
 
     private final ViewingAxes viewingAxes;
 
+    private final ModelPresentation presentation;
+
     private MultiViewportLayout multiViewportLayout;
 
     private boolean isMultiViewport = false;
+
+    /**
+     * 进入多视口前的准备动作（例如关闭点云模式）
+     */
+    private Runnable beforeMultiViewportEnter;
+
+    /**
+     * 多视口模式变化回调（用于启用/禁用菜单项）
+     */
+    private Consumer<Boolean> onMultiViewportChanged;
+
+    /**
+     * 最近一次为多视口相机执行 fit 的模型包围盒
+     */
+    private Bounds lastFitBounds;
 
     /**
      * 构造函数
@@ -70,7 +91,8 @@ public class MainLayout {
                       StatusBar statusBar,
                       ModelInfoPanel modelInfoPanel,
                       MouseInteraction mouseInteraction,
-                      PickingController pickingController) {
+                      PickingController pickingController,
+                      ModelPresentation presentation) {
 
         // 创建3D子场景
         this.subScene = new SubScene(
@@ -118,6 +140,7 @@ public class MainLayout {
         this.mouseInteraction = mouseInteraction;
         this.pickingController = pickingController;
         this.viewingAxes = viewingAxes;
+        this.presentation = presentation;
         rootPane.setCenter(centerPane);
         rootPane.setTop(menuBar);
         rootPane.setBottom(statusBar);
@@ -182,6 +205,15 @@ public class MainLayout {
      * 切换多视口模式
      */
     public void toggleMultiViewport() {
+        // 进入多视口前先关闭点云等会产生额外节点树的状态
+        if (!isMultiViewport && beforeMultiViewportEnter != null) {
+            beforeMultiViewportEnter.run();
+        }
+        // 拾取高亮属于当前视口的克隆节点，切换模式前必须还原
+        if (pickingController != null) {
+            pickingController.restorePickedMesh();
+        }
+
         isMultiViewport = !isMultiViewport;
 
         if (isMultiViewport) {
@@ -198,7 +230,8 @@ public class MainLayout {
                         sceneManager.getMoleculeGroup(),
                         viewingAxes,
                         pickingController,
-                        mouseInteraction
+                        mouseInteraction,
+                        presentation
                 );
                 multiViewportLayout.populateFromModel();
                 multiViewportLayout.bindToPane(centerPane);
@@ -209,10 +242,14 @@ public class MainLayout {
             }
             centerPane.getChildren().clear();
             centerPane.getChildren().add(multiViewportLayout);
+            fitMultiViewportIfNeeded(sceneManager.getMoleculeGroup().getBoundsInParent());
         } else {
-            // 切回单视图:释放视口 0 的相机引用
-            if (multiViewportLayout != null && multiViewportLayout.getMainSubScene() != null) {
-                multiViewportLayout.getMainSubScene().setCamera(null);
+            // 切回单视图:先注销多视口克隆根节点
+            if (multiViewportLayout != null) {
+                multiViewportLayout.unregisterModelRoots();
+                if (multiViewportLayout.getMainSubScene() != null) {
+                    multiViewportLayout.getMainSubScene().setCamera(null);
+                }
             }
             // 将相机变换层级从视口 0 移回主场景图
             if (cameraSystem.getCameraRootTransform().getParent() instanceof Group g) {
@@ -226,6 +263,10 @@ public class MainLayout {
             centerPane.getChildren().addAll(subScene, axesCanvas);
             // 切回单视图后重新绑定鼠标交互到主 SubScene
             mouseInteraction.attachToSubScene(subScene);
+        }
+
+        if (onMultiViewportChanged != null) {
+            onMultiViewportChanged.accept(isMultiViewport);
         }
     }
 
@@ -241,5 +282,54 @@ public class MainLayout {
      */
     public MultiViewportLayout getMultiViewportLayout() {
         return multiViewportLayout;
+    }
+
+    /**
+     * 设置进入多视口前的准备动作（例如关闭点云模式）
+     */
+    public void setBeforeMultiViewportEnter(Runnable action) {
+        this.beforeMultiViewportEnter = action;
+    }
+
+    /**
+     * 设置多视口模式变化回调（用于启用/禁用菜单项）
+     */
+    public void setOnMultiViewportChanged(Consumer<Boolean> action) {
+        this.onMultiViewportChanged = action;
+    }
+
+    /**
+     * 模型加载/清空后刷新多视口克隆，并在模型变化时重新适配独立相机
+     */
+    public void refreshMultiViewportModels(Bounds bounds) {
+        if (!isMultiViewport || multiViewportLayout == null) {
+            return;
+        }
+        multiViewportLayout.populateFromModel();
+        fitMultiViewportIfNeeded(bounds);
+    }
+
+    /**
+     * 只在模型包围盒发生变化时执行 fit，避免每次切换多视口都重置用户视角
+     */
+    private void fitMultiViewportIfNeeded(Bounds bounds) {
+        if (bounds == null || bounds.isEmpty()) {
+            lastFitBounds = null;
+            return;
+        }
+        if (lastFitBounds != null && sameBounds(lastFitBounds, bounds)) {
+            return;
+        }
+        multiViewportLayout.fitToView(bounds);
+        lastFitBounds = bounds;
+    }
+
+    private static boolean sameBounds(Bounds a, Bounds b) {
+        return Double.compare(a.getMinX(), b.getMinX()) == 0
+                && Double.compare(a.getMinY(), b.getMinY()) == 0
+                && Double.compare(a.getMinZ(), b.getMinZ()) == 0
+                && Double.compare(a.getWidth(), b.getWidth()) == 0
+                && Double.compare(a.getHeight(), b.getHeight()) == 0
+                && Double.compare(a.getDepth(), b.getDepth()) == 0;
     }
 }

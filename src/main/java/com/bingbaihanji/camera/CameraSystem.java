@@ -6,6 +6,7 @@ import com.bingbaihanji.world.GroupTransform;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.geometry.Bounds;
 import javafx.scene.Group;
 import javafx.scene.ParallelCamera;
 import javafx.scene.PerspectiveCamera;
@@ -143,6 +144,46 @@ public class CameraSystem {
     }
 
     /**
+     * 根据模型包围盒调整相机距离与裁剪面，使模型完整可见。
+     * <p>
+     * 以包围球半径计算距离：distance = radius / sin(FOV/2) * FIT_MARGIN，
+     * 同时重置平移层；正交模式下同步正交缩放。
+     * </p>
+     *
+     * @param bounds   模型包围盒（世界坐标）
+     * @param subScene 当前 SubScene，正交模式下用于重新计算缩放
+     */
+    public void fitToView(Bounds bounds, SubScene subScene) {
+        if (bounds == null || bounds.isEmpty()) {
+            return;
+        }
+        double radius = Math.max(bounds.getWidth(), Math.max(bounds.getHeight(), bounds.getDepth())) / 2.0;
+        if (radius <= 0) {
+            return;
+        }
+
+        double fovRad = Math.toRadians(camera.getFieldOfView());
+        double distance = radius / Math.sin(fovRad / 2.0) * CameraConfig.FIT_MARGIN;
+
+        // 重新居中模型，避免上一次平移残留导致 fit 后仍偏出视野
+        cameraTransform2.translate.setX(0.0);
+        cameraTransform2.translate.setY(0.0);
+        camera.setTranslateZ(-distance);
+        // 近裁剪面不超过默认值，小模型时按包围球前缘缩小，避免模型整体被裁掉
+        camera.setNearClip(Math.max(0.000001,
+                Math.min(CameraConfig.NEAR_CLIP, distance - radius * 1.2)));
+        camera.setFarClip(Math.max(CameraConfig.FAR_CLIP, distance + radius * 1.5));
+
+        if (orthographic.get() && subScene != null
+                && subScene.getWidth() > 0 && subScene.getHeight() > 0) {
+            orthoCamera.setTranslateZ(-distance);
+            orthoCamera.setNearClip(0.01);
+            orthoCamera.setFarClip(camera.getFarClip());
+            syncOrthoScale(subScene);
+        }
+    }
+
+    /**
      * 切换到预设视角
      */
     public void setPresetView(ViewPreset preset) {
@@ -194,12 +235,16 @@ public class CameraSystem {
      * </p>
      */
     public void toggleProjection(SubScene subScene) {
+        if (subScene == null || subScene.getScene() == null) {
+            // 多视口模式下主 SubScene 已脱离场景，切换投影会破坏视口 0 的相机挂载
+            return;
+        }
         orthographic.set(!orthographic.get());
         cameraTransform3.getChildren().removeAll(camera, orthoScaleGroup);
         orthoScaleGroup.getChildren().remove(orthoCamera);
         if (orthographic.get()) {
             orthoCamera.setNearClip(0.01);
-            orthoCamera.setFarClip(CameraConfig.FAR_CLIP);
+            orthoCamera.setFarClip(camera.getFarClip());
             // ParallelCamera 坐标系原点在视口左上角,需要偏移半个视口使世界原点居中
             orthoCamera.setTranslateX(-subScene.getWidth() / 2);
             orthoCamera.setTranslateY(-subScene.getHeight() / 2);

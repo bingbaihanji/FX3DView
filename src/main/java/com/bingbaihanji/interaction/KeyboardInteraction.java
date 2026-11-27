@@ -3,6 +3,7 @@ package com.bingbaihanji.interaction;
 import com.bingbaihanji.animation.AutoRotationAnimation;
 import com.bingbaihanji.camera.CameraSystem;
 import com.bingbaihanji.core.Lifecycle;
+import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
 import com.bingbaihanji.view.ViewingAxes;
 import javafx.scene.Scene;
@@ -31,6 +32,8 @@ public class KeyboardInteraction implements Lifecycle {
 
     private final ViewingAxes viewingAxes;
 
+    private final ModelPresentation presentation;
+
     private final AutoRotationAnimation autoRotation;
 
     private Runnable onMultiViewportToggle;
@@ -44,10 +47,12 @@ public class KeyboardInteraction implements Lifecycle {
      */
     public KeyboardInteraction(CameraSystem cameraSystem,
                                Scene3DManager sceneManager,
-                               ViewingAxes viewingAxes) {
+                               ViewingAxes viewingAxes,
+                               ModelPresentation presentation) {
         this.cameraSystem = cameraSystem;
         this.sceneManager = sceneManager;
         this.viewingAxes = viewingAxes;
+        this.presentation = presentation;
         this.autoRotation = new AutoRotationAnimation(cameraSystem, viewingAxes);
     }
 
@@ -67,7 +72,7 @@ public class KeyboardInteraction implements Lifecycle {
         switch (event.getCode()) {
             case Z -> resetCamera();
             case X -> sceneManager.toggleAxesVisibility();
-            case V -> sceneManager.toggleModelVisibility();
+            case V -> presentation.toggleModelVisibility();
             case SPACE -> autoRotation.toggle();
             case R -> applyRandomRotation();
             case M -> {

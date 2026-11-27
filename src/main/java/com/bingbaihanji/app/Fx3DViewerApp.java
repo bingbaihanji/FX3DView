@@ -15,6 +15,7 @@ import com.bingbaihanji.menu.MenuEvent;
 import com.bingbaihanji.menu.MenuNode;
 import com.bingbaihanji.rotation.QuaternionRotation;
 import com.bingbaihanji.rotation.RotationStrategy;
+import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
 import com.bingbaihanji.ui.MainLayout;
 import com.bingbaihanji.ui.ModelInfoPanel;
@@ -26,6 +27,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
+import javafx.geometry.Bounds;
 import javafx.scene.image.Image;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
@@ -87,6 +89,8 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void createCoreComponents() {
         c.sceneManager = new Scene3DManager();
+        c.presentation = new ModelPresentation();
+        c.presentation.registerRoot(c.sceneManager.getMoleculeGroup());
         c.cameraSystem = new CameraSystem(rotationStrategy);
         c.viewingAxes = new ViewingAxes(180.0);
         c.lightManager = new LightManager(c.sceneManager.getWorld());
@@ -118,8 +122,11 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void createInteractions() {
         c.pickingController = new PickingController();
+        // 展示状态变化前先还原拾取高亮，避免临时材质覆盖着色模式
+        c.presentation.setBeforeApply(c.pickingController::restorePickedMesh);
         c.mouseInteraction = new MouseInteraction(c.cameraSystem, c.viewingAxes, c.pickingController);
-        c.keyboardInteraction = new KeyboardInteraction(c.cameraSystem, c.sceneManager, c.viewingAxes);
+        c.keyboardInteraction = new KeyboardInteraction(
+                c.cameraSystem, c.sceneManager, c.viewingAxes, c.presentation);
         c.keyboardInteraction.setOnMultiViewportToggle(() -> c.mainLayout.toggleMultiViewport());
     }
 
@@ -128,7 +135,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void createMenuAndLayout() {
         // 菜单事件处理器(实例级状态管理)
-        c.menuEvent = new MenuEvent();
+        c.menuEvent = new MenuEvent(c.presentation);
         c.menuNode = new MenuNode();
 
         // 根据当前策略预选旋转引擎菜单项
@@ -142,7 +149,16 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         // 创建UI布局
         c.mainLayout = new MainLayout(c.sceneManager, c.cameraSystem, c.viewingAxes,
                 c.menuNode.getMenuBar(), c.statusBar, c.modelInfoPanel,
-                c.mouseInteraction, c.pickingController);
+                c.mouseInteraction, c.pickingController, c.presentation);
+        c.mainLayout.setBeforeMultiViewportEnter(c.menuEvent::resetPointCloudMode);
+        c.mainLayout.setOnMultiViewportChanged(this::onMultiViewportChanged);
+    }
+
+    /**
+     * 多视口模式变化时同步菜单可用状态与勾选状态。
+     */
+    private void onMultiViewportChanged(boolean multiViewport) {
+        c.menuEvent.applyMultiViewportMenuState(c.menuNode, multiViewport);
     }
 
     /**
@@ -157,8 +173,8 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      * 安装新模型前清理依赖旧模型节点的可视化状态.
      */
     private void beforeModelInstall() {
-        c.menuEvent.resetModelVisualization(
-                c.menuNode, c.sceneManager.getMoleculeGroup(), c.sceneManager.getWorld());
+        c.pickingController.restorePickedMesh();
+        c.menuEvent.resetModelVisualization(c.menuNode);
     }
 
     /**
@@ -166,9 +182,17 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void onModelLoaded() {
         c.statusBar.updateModelStats();
-        c.sceneManager.rebuildBoundingBox(c.sceneManager.getMoleculeGroup().getBoundsInParent());
+        Bounds bounds = c.sceneManager.getMoleculeGroup().getBoundsInParent();
+        c.sceneManager.rebuildBoundingBox(bounds);
         c.sceneManager.rebuildNormals();
         c.modelInfoPanel.updateFromModel(c.sceneManager.getMoleculeGroup(), "已加载模型");
+
+        // 新模型安装后重置展示状态缓存，并按包围盒适配主相机
+        c.presentation.resetForNewModel(c.sceneManager.getMoleculeGroup());
+        c.cameraSystem.fitToView(bounds, c.mainLayout.getSubScene());
+        c.statusBar.updateCameraLabel();
+        // 多视口模式下同步刷新克隆并适配独立相机
+        c.mainLayout.refreshMultiViewportModels(bounds);
     }
 
     /**
@@ -234,20 +258,24 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.menuEvent.screenshots(primaryStage, c.menuNode, subScene);
         c.menuEvent.setBackgroundColor(c.menuNode, subScene);
         c.menuEvent.menuSetupLighting(c.menuNode, c.sceneManager.getWorld(), c.mainLayout);
-        c.menuEvent.menuSetDrawMode(c.menuNode, c.sceneManager.getMoleculeGroup());
+        c.menuEvent.menuSetDrawMode(c.menuNode);
         c.menuEvent.menuSetDotPlots(c.menuNode, c.sceneManager.getMoleculeGroup());
         c.menuEvent.menuToggleBoundingBox(c.menuNode, c.sceneManager);
         c.menuEvent.menuToggleNormals(c.menuNode, c.sceneManager);
-        c.menuEvent.menuToggleBackFaceCulling(c.menuNode, c.sceneManager.getMoleculeGroup());
+        c.menuEvent.menuToggleBackFaceCulling(c.menuNode);
         c.menuEvent.menuToggleModelInfo(c.menuNode, c.modelInfoPanel);
-        c.menuEvent.setupShadingModes(c.menuNode, c.sceneManager.getMoleculeGroup());
+        c.menuEvent.setupShadingModes(c.menuNode);
         c.menuEvent.menuToggleDirectionalLight(c.menuNode, c.lightManager);
         c.menuEvent.menuDirectionalLight(c.menuNode, c.lightManager);
         c.menuEvent.menuClearModel(c.menuNode, c.sceneManager, () -> {
             c.modelLoadService.cancelCurrentLoad();
+            c.pickingController.restorePickedMesh();
             c.statusBar.updateModelStats();
             c.modelInfoPanel.setVisible(false);
             c.modelInfoPanel.setManaged(false);
+            c.presentation.resetForNewModel(c.sceneManager.getMoleculeGroup());
+            c.mainLayout.refreshMultiViewportModels(
+                    c.sceneManager.getMoleculeGroup().getBoundsInParent());
         });
         c.menuEvent.setupPresetViews(c.menuNode, c.cameraSystem, c.viewingAxes);
         c.menuEvent.menuToggleOrtho(c.menuNode, c.cameraSystem, subScene);

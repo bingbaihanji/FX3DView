@@ -5,8 +5,10 @@ import com.bingbaihanji.camera.CameraSystem;
 import com.bingbaihanji.interaction.InteractionConfig;
 import com.bingbaihanji.interaction.MouseInteraction;
 import com.bingbaihanji.interaction.PickingController;
+import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.view.MiniAxes;
 import com.bingbaihanji.view.ViewingAxes;
+import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.AmbientLight;
 import javafx.scene.Group;
@@ -26,6 +28,9 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.MeshView;
 import javafx.scene.transform.Rotate;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 多视口布局:2×2 GridPane,4个独立视口
@@ -62,6 +67,10 @@ public class MultiViewportLayout extends GridPane {
      * 视口名称标签
      */
     private static final String[] VIEWPORT_NAMES = {"透视", "正面", "右面", "底部"};
+
+    private static final String NORMAL_GROUP_ID = "normalLines";
+
+    private static final String POINT_CLOUD_GROUP_ID = "dotPlotGroup";
 
     // ==================== 4 个视口的容器与子场景 ====================
 
@@ -100,6 +109,13 @@ public class MultiViewportLayout extends GridPane {
 
     private final MouseInteraction mainMouseInteraction;
 
+    private final ModelPresentation presentation;
+
+    /**
+     * 当前已注册到共享展示状态的克隆根节点
+     */
+    private final List<Group> registeredModelRoots = new ArrayList<>();
+
     /**
      * 每个视口的迷你坐标轴指示器(右下角 RGB 三色轴)
      */
@@ -137,12 +153,14 @@ public class MultiViewportLayout extends GridPane {
                                Group moleculeGroup,
                                ViewingAxes mainViewingAxes,
                                PickingController pickingController,
-                               MouseInteraction mainMouseInteraction) {
+                               MouseInteraction mainMouseInteraction,
+                               ModelPresentation presentation) {
         this.cameraSystem = cameraSystem;
         this.moleculeGroup = moleculeGroup;
         this.mainViewingAxes = mainViewingAxes;
         this.pickingController = pickingController;
         this.mainMouseInteraction = mainMouseInteraction;
+        this.presentation = presentation;
 
         // 2×2 网格布局,2px 间隙
         setHgap(2);
@@ -436,12 +454,25 @@ public class MultiViewportLayout extends GridPane {
      * </p>
      */
     public void populateFromModel() {
+        unregisterModelRoots();
         this.sharedModel = buildSharedModelGroup();
         for (int i = 0; i < NUM_VIEWPORTS; i++) {
             modelContainers[i].getChildren().clear();
             Group clone = cloneNodeHierarchy(sharedModel);
             modelContainers[i].getChildren().add(clone);
+            presentation.registerRoot(clone);
+            registeredModelRoots.add(clone);
         }
+    }
+
+    /**
+     * 注销当前所有视口模型根节点（退出多视口或重新克隆前调用）
+     */
+    public void unregisterModelRoots() {
+        for (Group root : registeredModelRoots) {
+            presentation.unregisterRoot(root);
+        }
+        registeredModelRoots.clear();
     }
 
     /**
@@ -461,8 +492,8 @@ public class MultiViewportLayout extends GridPane {
         result.setTranslateZ(moleculeGroup.getTranslateZ());
 
         for (Node child : moleculeGroup.getChildren()) {
-            // 跳过法线可视化组
-            if ("normalLines".equals(child.getId())) {
+            // 跳过法线可视化组和点云组（多视口不支持这两项）
+            if (NORMAL_GROUP_ID.equals(child.getId()) || POINT_CLOUD_GROUP_ID.equals(child.getId())) {
                 continue;
             }
             if (child instanceof Group groupChild) {
@@ -470,7 +501,7 @@ public class MultiViewportLayout extends GridPane {
             } else if (child instanceof MeshView mesh) {
                 // 直接挂载的 MeshView(异常情况,但也处理)
                 MeshView copy = new MeshView(mesh.getMesh());
-                copy.setMaterial(mesh.getMaterial());
+                copy.setMaterial(presentation.originalMaterialOf(mesh));
                 copy.setDrawMode(mesh.getDrawMode());
                 copy.setCullFace(mesh.getCullFace());
                 copy.getTransforms().addAll(mesh.getTransforms());
@@ -500,8 +531,12 @@ public class MultiViewportLayout extends GridPane {
 
         for (Node child : source.getChildren()) {
             if (child instanceof MeshView mesh) {
+                // 线框叠加节点属于临时展示状态，不能复制到新视口
+                if (ModelPresentation.OVERLAY_ID.equals(mesh.getId())) {
+                    continue;
+                }
                 MeshView copy = new MeshView(mesh.getMesh());
-                copy.setMaterial(mesh.getMaterial());
+                copy.setMaterial(presentation.originalMaterialOf(mesh));
                 copy.setDrawMode(mesh.getDrawMode());
                 copy.setCullFace(mesh.getCullFace());
                 copy.getTransforms().addAll(mesh.getTransforms());
@@ -560,9 +595,11 @@ public class MultiViewportLayout extends GridPane {
             // Z轴180度旋转补偿JavaFX的Y轴向下坐标系
             cameraGroups[gIdx].getTransforms().add(new Rotate(180, Rotate.Z_AXIS));
 
-            // 重置相机距离
+            // 重置相机距离与裁剪面
             if (subCameras[gIdx] != null) {
                 subCameras[gIdx].setTranslateZ(CameraConfig.INITIAL_DISTANCE);
+                subCameras[gIdx].setNearClip(CameraConfig.NEAR_CLIP);
+                subCameras[gIdx].setFarClip(CameraConfig.FAR_CLIP);
             }
 
             // 重置模型平移
@@ -616,6 +653,40 @@ public class MultiViewportLayout extends GridPane {
     public void syncViewport0MiniAxes() {
         if (miniAxes[0] != null) {
             miniAxes[0].updateFromAffine(cameraSystem.getRotationStrategy().getRotationAffine());
+        }
+    }
+
+    /**
+     * 根据模型包围盒调整三个独立视口相机的距离与裁剪面，并重置模型平移。
+     */
+    public void fitToView(Bounds bounds) {
+        if (bounds == null || bounds.isEmpty()) {
+            return;
+        }
+        double radius = Math.max(bounds.getWidth(), Math.max(bounds.getHeight(), bounds.getDepth())) / 2.0;
+        if (radius <= 0) {
+            return;
+        }
+
+        for (PerspectiveCamera camera : subCameras) {
+            if (camera == null) {
+                continue;
+            }
+            double fovRad = Math.toRadians(camera.getFieldOfView());
+            double distance = radius / Math.sin(fovRad / 2.0) * CameraConfig.FIT_MARGIN;
+            camera.setTranslateZ(-distance);
+            // 近裁剪面不超过默认值，小模型时按包围球前缘缩小，避免模型整体被裁掉
+            camera.setNearClip(Math.max(0.000001,
+                    Math.min(CameraConfig.NEAR_CLIP, distance - radius * 1.2)));
+            camera.setFarClip(Math.max(CameraConfig.FAR_CLIP, distance + radius * 1.5));
+        }
+
+        for (Group container : modelContainers) {
+            if (container != null) {
+                container.setTranslateX(0);
+                container.setTranslateY(0);
+                container.setTranslateZ(0);
+            }
         }
     }
 
