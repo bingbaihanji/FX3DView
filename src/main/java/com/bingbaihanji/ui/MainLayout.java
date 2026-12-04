@@ -164,7 +164,18 @@ public class MainLayout {
         axesCanvas.setMouseTransparent(true);
         axesCanvas.setTranslateX(10);
         axesCanvas.setTranslateY(-10);
-        axesCanvas.setStyle("-fx-background-color: rgba(255,255,255,0.8);");
+        applyTheme(true);
+    }
+
+    /**
+     * 应用主题到辅助轴画布背景.
+     *
+     * @param dark 是否深色主题
+     */
+    public void applyTheme(boolean dark) {
+        axesCanvas.setStyle(dark
+                ? "-fx-background-color: rgba(43,43,43,0.82);"
+                : "-fx-background-color: rgba(255,255,255,0.82);");
     }
 
     /**
@@ -353,6 +364,42 @@ public class MainLayout {
         multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
         multiViewportLayout.applyClippedMeshes(modelWorkspacePanel.getClippedMeshes());
         fitMultiViewportIfNeeded(bounds);
+    }
+
+    /**
+     * 适配指定包围盒, 可用于模型树适应选中.
+     *
+     * @param bounds 目标包围盒
+     * @param centerOnSelection 是否将包围盒中心平移到视图中心
+     */
+    public void fitToBounds(Bounds bounds, boolean centerOnSelection) {
+        if (bounds == null || bounds.isEmpty()) {
+            return;
+        }
+        cameraSystem.fitToView(bounds, subScene, centerOnSelection);
+        if (isMultiViewport && multiViewportLayout != null) {
+            multiViewportLayout.fitToView(bounds);
+            // 选中适配不是完整模型适配, 下一次进入多视口时仍应重新适配.
+            lastFitBounds = null;
+        }
+    }
+
+    /**
+     * 重新适配当前模型到主相机和多视口相机.
+     */
+    public void fitCurrentModelToView() {
+        Bounds bounds = sceneManager.getMoleculeGroup().getBoundsInParent();
+        if (bounds == null || bounds.isEmpty()) {
+            return;
+        }
+        cameraSystem.fitToView(bounds, subScene);
+        if (isMultiViewport && multiViewportLayout != null) {
+            multiViewportLayout.fitToView(bounds);
+            lastFitBounds = bounds;
+        } else {
+            // 单视口重新 fit 后, 下次进入多视口需要重新适配独立相机.
+            lastFitBounds = null;
+        }
     }
 
     /**

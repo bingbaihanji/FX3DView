@@ -69,6 +69,9 @@ public class CameraSystem {
      */
     private RotationStrategy rotationStrategy;
 
+    // 最近一次 fit-to-view 的相机距离.
+    private double fitDistance = Math.abs(CameraConfig.INITIAL_DISTANCE);
+
     /**
      * 构造函数
      *
@@ -137,10 +140,25 @@ public class CameraSystem {
         cameraTransform2.translate.setX(0.0);
         cameraTransform2.translate.setY(0.0);
         camera.setTranslateZ(CameraConfig.INITIAL_DISTANCE);
+        fitDistance = Math.abs(CameraConfig.INITIAL_DISTANCE);
         rotationStrategy.reset(
                 CameraConfig.INITIAL_X_ANGLE,
                 CameraConfig.INITIAL_Y_ANGLE
         );
+    }
+
+    /**
+     * 返回滚轮缩放的最近 Z 钳位值.
+     * <p>
+     * fit-to-view 后相机距离可能小于固定的 MODEL_NEAR_CLIP.
+     * 使用 fit 距离按比例计算钳位, 避免小模型滚动时跳到 -8.
+     * </p>
+     *
+     * @return 相机 translateZ 允许的最小值 (最靠近原点)
+     */
+    public double getZoomClampZ() {
+        double minDistance = Math.max(0.01, Math.min(8.0, fitDistance * 0.9));
+        return -minDistance;
     }
 
     /**
@@ -154,6 +172,17 @@ public class CameraSystem {
      * @param subScene 当前 SubScene，正交模式下用于重新计算缩放
      */
     public void fitToView(Bounds bounds, SubScene subScene) {
+        fitToView(bounds, subScene, false);
+    }
+
+    /**
+     * 根据包围盒适配相机, 可选择将包围盒中心平移到视图中心.
+     *
+     * @param bounds 目标包围盒
+     * @param subScene 当前 SubScene
+     * @param centerOnBounds 是否将包围盒中心平移到视图中心
+     */
+    public void fitToView(Bounds bounds, SubScene subScene, boolean centerOnBounds) {
         if (bounds == null || bounds.isEmpty()) {
             return;
         }
@@ -164,12 +193,21 @@ public class CameraSystem {
 
         double fovRad = Math.toRadians(camera.getFieldOfView());
         double distance = radius / Math.sin(fovRad / 2.0) * CameraConfig.FIT_MARGIN;
+        fitDistance = distance;
 
-        // 重新居中模型，避免上一次平移残留导致 fit 后仍偏出视野
+        // 重新居中模型, 避免上一次平移残留导致 fit 后仍偏出视野.
         cameraTransform2.translate.setX(0.0);
         cameraTransform2.translate.setY(0.0);
+        if (centerOnBounds && cameraTransform1.getScene() != null) {
+            double centerX = (bounds.getMinX() + bounds.getMaxX()) / 2.0;
+            double centerY = (bounds.getMinY() + bounds.getMaxY()) / 2.0;
+            double centerZ = (bounds.getMinZ() + bounds.getMaxZ()) / 2.0;
+            var localCenter = cameraTransform1.sceneToLocal(centerX, centerY, centerZ);
+            cameraTransform2.translate.setX(localCenter.getX());
+            cameraTransform2.translate.setY(localCenter.getY());
+        }
         camera.setTranslateZ(-distance);
-        // 近裁剪面不超过默认值，小模型时按包围球前缘缩小，避免模型整体被裁掉
+        // 近裁剪面不超过默认值, 小模型时按包围球前缘缩小, 避免模型整体被裁掉.
         camera.setNearClip(Math.max(0.000001,
                 Math.min(CameraConfig.NEAR_CLIP, distance - radius * 1.2)));
         camera.setFarClip(Math.max(CameraConfig.FAR_CLIP, distance + radius * 1.5));

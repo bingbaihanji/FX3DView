@@ -253,6 +253,7 @@ public class MenuEvent {
                 // 单视图模式:与快捷键 Z 一致
                 cameraSystem.resetCamera();
             }
+            mainLayout.fitCurrentModelToView();
             viewingAxes.updateAxes(cameraSystem.getRotationStrategy().getRotationAffine());
             log.info("视角已重置");
         });

@@ -52,6 +52,15 @@ FX3DView 是一个使用 **JavaFX 3D** 构建的桌面端 3D 模型查看器。�
 - 视口 1–3（右上、左下、右下）：独立相机，分别对应前、右、底视角
 - 每个视口右下角有小型的迷你轴指示器
 
+### 🧰 模型工作台
+- 左侧 320px 工作台，导入模型后显示，无模型时隐藏
+- **模型树**：Object → Group → Material → Mesh 层级，显示隐藏状态，支持显示/隐藏/隔离/恢复/适应选中
+- **双击高亮**：双击树节点高亮对应网格，四视口同步
+- **测量**：坐标、距离、角度、三角面面积；四视口下自动禁用并提示
+- **剖切**：X/Y/Z 单轴剖切、反向、预览、重置；进入四视口同步剖切结果
+- **性能**：文件大小、顶点/面数、对象/组/材质数、性能等级
+- 工作台控件跟随应用暗/亮主题
+
 ### 🎨 着色 / 渲染模式
 - **贴图模式**：带纹理贴图的完整渲染
 - **纯色模式**：单色渲染
@@ -120,15 +129,17 @@ cd FX3DView-version4.0
 # 编译
 mvn compile
 
-# 直接通过 Maven 运行
-mvn javafx:run
+# 在 IDE 中运行 com.bingbaihanji.StartMain
 
 # 打包 fat JAR（输出到 bin/ 目录）
 mvn package
 
 # 运行打包后的 JAR
-java -jar bin/FX3DView-4.0-SNAPSHOT.jar
+java -jar bin/FX3DView-4.0-SNAPSHOT-shaded.jar
 ```
+
+> 项目未配置 `javafx-maven-plugin`，`mvn javafx:run` 不可用。开发时请在 IDE 中运行
+> `com.bingbaihanji.StartMain`，或先执行 `mvn package` 再运行打包后的 JAR。
 
 ### 使用方式
 
@@ -153,6 +164,14 @@ src/main/java/com/bingbaihanji/
 │   ├── CameraSystem.java       # 三层 GroupTransform 相机
 │   ├── CameraConfig.java       # 相机参数配置
 │   └── ViewPreset.java         # 预设视角枚举
+├── clip/                       # 单轴剖切
+│   ├── ClipController.java
+│   ├── ClipMeshBuilder.java     # 三角形-平面求交
+│   └── ClipPlaneState.java
+├── measurement/                # 测量工具与 3D overlay
+│   ├── MeasurementController.java
+│   ├── MeasurementOverlay.java
+│   └── MeasurementRecord.java
 ├── core/                       # 核心接口
 │   └── Lifecycle.java          # 生命周期管理
 ├── interaction/                # 交互处理
@@ -197,15 +216,23 @@ src/main/java/com/bingbaihanji/
 ├── ui/                         # UI 组件
 │   ├── MainLayout.java         # 主布局
 │   ├── MultiViewportLayout.java # 多视口布局
+│   ├── ModelWorkspacePanel.java # 左侧模型工作台
 │   ├── StatusBar.java          # 状态栏
 │   └── ModelInfoPanel.java     # 模型信息面板
 ├── view/                       # 视图辅助
 │   ├── ViewingAxes.java        # 视角指示轴
 │   ├── MiniAxes.java           # 迷你轴
 │   └── BackgroundColorPicker.java
+├── workspace/                  # 文档模型与场景适配
+│   ├── ModelDocument.java      # OBJ 文档结构
+│   ├── ModelWorkspace.java     # 选择/可见性/隔离状态
+│   ├── SceneModelAdapter.java  # 文档到 JavaFX 节点
+│   └── ModelPreflight.java     # 预扫描与性能能力
 └── world/                      # 世界变换
     └── GroupTransform.java     # 通用变换组
 ```
+
+主题样式：`src/main/resources/css/workspace-theme.css`
 
 ## 🏗️ 架构设计
 
@@ -238,6 +265,18 @@ root → world → (axisGroup, moleculeGroup)
 ```
 
 拖放和菜单导入均通过 `ImporterRegistry` 按扩展名动态获取导入器，新增格式只需注册新的 `Importer` 实现。
+
+### 模型工作台与文档管线
+
+```
+OBJ/MTL → ModelDocument → SceneModelAdapter → 主场景 MeshView
+                │
+                └→ ModelWorkspace（选择/可见性/隔离）→ 模型树/多视口同步
+```
+
+`SceneModelAdapter` 是唯一创建文档 `MeshView` 的组件，并保留稳定网格 ID 到节点的映射。
+`ModelWorkspace` 管理工作区的选择、逐网格可见性和一次隔离快照。四视口克隆会复用原始
+`TriangleMesh`，并同步可见性、剖切结果和高亮状态；测量 overlay 只在主视口显示。
 
 ## 📝 日志
 

@@ -1,12 +1,17 @@
 # Maven
 target/
+bin/
 
-# IDE
+# IDE / local tooling
 .idea/
 *.iml
+.claude/
+.xcodemap/
 
 # Logs
 logs/
+hs_err_pid*.log
+replay_pid*.log
 
 # OS
 .DS_Store

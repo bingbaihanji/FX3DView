@@ -69,3 +69,10 @@
 .workspace-panel .combo-box-base {
     -fx-background-color: -fx-base;
 }
+
+/* ComboBox 弹出列表使用同一套 looked-up 颜色. */
+.workspace-panel .combo-box-popup .list-view,
+.workspace-panel .combo-box-popup .list-cell {
+    -fx-background-color: -fx-control-inner-background;
+    -fx-text-fill: -fx-text-background-color;
+}

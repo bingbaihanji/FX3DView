@@ -1,6 +1,5 @@
 package com.bingbaihanji.interaction;
 
-import com.bingbaihanji.camera.CameraConfig;
 import com.bingbaihanji.camera.CameraSystem;
 import com.bingbaihanji.measurement.MeasurementController;
 import com.bingbaihanji.view.ViewingAxes;
@@ -162,9 +161,13 @@ public class MouseInteraction {
      * 处理鼠标点击事件(用于拾取)
      */
     private void handleMouseClicked(MouseEvent me) {
-
-        // 仅处理左键点击
+        // 仅处理左键点击.
         if (me.getButton() != MouseButton.PRIMARY) {
+            return;
+        }
+        // Ignore the second click of a double click so selection stays stable.
+        if (me.getClickCount() > 1) {
+            me.consume();
             return;
         }
 
@@ -179,20 +182,23 @@ public class MouseInteraction {
 
         Node hitNode = pickResult.getIntersectedNode();
 
-        // === 情况 1:点在 MeshView 上 ===
+        // === 情况 1: 点在 MeshView 上 ===
         if (hitNode instanceof MeshView mesh) {
 
             boolean shift = me.isShiftDown();
             boolean ctrl = me.isControlDown();
 
-            // Shift 优先(操作当前对象)
+            // Shift 优先 (操作当前对象).
             if (shift) {
-                pickingController.highlightPickedMesh(mesh); // 确保选中
+                pickingController.highlightPickedMesh(mesh);
                 pickingController.togglePickedWireframe();
-
             }
-            // Ctrl 次之(改变选中)
+            // Ctrl 改变选中.
             else if (ctrl) {
+                pickingController.highlightPickedMesh(mesh);
+            }
+            // 普通左键直接拾取.
+            else {
                 pickingController.highlightPickedMesh(mesh);
             }
 
@@ -200,8 +206,8 @@ public class MouseInteraction {
             return;
         }
 
-        // === 情况 2:点在空白处 ===
-        if (me.isControlDown()) {
+        // === 情况 2: 点在空白处, 普通左键或 Ctrl 取消选中 ===
+        if (!me.isShiftDown()) {
             pickingController.clearPickedMesh();
             me.consume();
         }
@@ -240,7 +246,7 @@ public class MouseInteraction {
 
         double newZ = cameraSystem.getCamera().getTranslateZ()
                 - delta * InteractionConfig.MOUSE_SPEED * 0.1 * factor;
-        newZ = Math.min(newZ, CameraConfig.MODEL_NEAR_CLIP);
+        newZ = Math.min(newZ, cameraSystem.getZoomClampZ());
         cameraSystem.getCamera().setTranslateZ(newZ);
     }
 }

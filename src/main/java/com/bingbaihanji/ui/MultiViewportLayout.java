@@ -91,6 +91,9 @@ public class MultiViewportLayout extends GridPane {
     // 视口 1-3 的独立相机(视口0复用 CameraSystem 的主相机)
     private final PerspectiveCamera[] subCameras = new PerspectiveCamera[NUM_VIEWPORTS - 1];
 
+    // 每个视口的滚轮缩放钳位 Z.
+    private final double[] zoomClampZ = new double[NUM_VIEWPORTS];
+
     private final Group[] cameraGroups = new Group[NUM_VIEWPORTS - 1];
 
     // ==================== 交互状态(视口 1-3 的内联交互) ====================
@@ -173,9 +176,12 @@ public class MultiViewportLayout extends GridPane {
         this.mainMouseInteraction = mainMouseInteraction;
         this.presentation = presentation;
 
-        // 2×2 网格布局,2px 间隙
+        // 2×2 网格布局, 2px 间隙.
         setHgap(2);
         setVgap(2);
+        for (int i = 0; i < NUM_VIEWPORTS; i++) {
+            zoomClampZ[i] = CameraConfig.MODEL_NEAR_CLIP;
+        }
 
         for (int i = 0; i < 2; i++) {
             ColumnConstraints cc = new ColumnConstraints();
@@ -409,7 +415,7 @@ public class MultiViewportLayout extends GridPane {
             double delta = e.getDeltaY();
             PerspectiveCamera cam = subCameras[gIdx];
             double newZ = cam.getTranslateZ() - delta * InteractionConfig.MOUSE_SPEED * 0.1;
-            newZ = Math.min(newZ, CameraConfig.MODEL_NEAR_CLIP);
+            newZ = Math.max(-500.0, Math.min(zoomClampZ[idx], newZ));
             cam.setTranslateZ(newZ);
         });
     }
@@ -522,6 +528,21 @@ public class MultiViewportLayout extends GridPane {
         for (Group root : registeredModelRoots) {
             collectMeshViews(root, meshIds, meshes);
         }
+        return meshes;
+    }
+
+    /**
+     * 只返回视口 0 的克隆网格, 用于计算当前主视口的选中包围盒.
+     *
+     * @param meshIds 稳定网格标识集合
+     * @return 视口 0 中匹配的网格节点
+     */
+    public List<MeshView> findMainViewportMeshViews(Collection<String> meshIds) {
+        List<MeshView> meshes = new ArrayList<>();
+        if (meshIds == null || meshIds.isEmpty() || registeredModelRoots.isEmpty()) {
+            return meshes;
+        }
+        collectMeshViews(registeredModelRoots.get(0), meshIds, meshes);
         return meshes;
     }
 
@@ -744,6 +765,7 @@ public class MultiViewportLayout extends GridPane {
                 subCameras[gIdx].setTranslateZ(CameraConfig.INITIAL_DISTANCE);
                 subCameras[gIdx].setNearClip(CameraConfig.NEAR_CLIP);
                 subCameras[gIdx].setFarClip(CameraConfig.FAR_CLIP);
+                zoomClampZ[idx] = CameraConfig.MODEL_NEAR_CLIP;
             }
 
             // 重置模型平移
@@ -812,17 +834,19 @@ public class MultiViewportLayout extends GridPane {
             return;
         }
 
-        for (PerspectiveCamera camera : subCameras) {
+        for (int g = 0; g < subCameras.length; g++) {
+            PerspectiveCamera camera = subCameras[g];
             if (camera == null) {
                 continue;
             }
             double fovRad = Math.toRadians(camera.getFieldOfView());
             double distance = radius / Math.sin(fovRad / 2.0) * CameraConfig.FIT_MARGIN;
             camera.setTranslateZ(-distance);
-            // 近裁剪面不超过默认值，小模型时按包围球前缘缩小，避免模型整体被裁掉
+            // 近裁剪面不超过默认值, 小模型时按包围球前缘缩小, 避免模型整体被裁掉.
             camera.setNearClip(Math.max(0.000001,
                     Math.min(CameraConfig.NEAR_CLIP, distance - radius * 1.2)));
             camera.setFarClip(Math.max(CameraConfig.FAR_CLIP, distance + radius * 1.5));
+            zoomClampZ[g + 1] = -Math.max(0.01, Math.min(8.0, distance * 0.9));
         }
 
         for (Group container : modelContainers) {

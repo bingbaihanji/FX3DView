@@ -33,6 +33,9 @@ public class DragDropHandler implements Lifecycle {
 
     private Pane attachedPane;
 
+    // 拖放文件中没有受支持格式时的提示回调.
+    private Consumer<File> onUnsupportedFile;
+
     /**
      * @param world            世界Group(用于添加moleculeGroup)
      * @param moleculeGroup    模型Group(模型挂载点)
@@ -70,10 +73,6 @@ public class DragDropHandler implements Lifecycle {
     /**
      * 判断文件列表中是否包含注册表支持的文件
      */
-    private static boolean hasSupportedFile(List<File> files, ImporterRegistry registry) {
-        return findSupportedFile(files, registry) != null;
-    }
-
     /**
      * 在文件列表中查找第一个受支持的文件
      */
@@ -130,6 +129,15 @@ public class DragDropHandler implements Lifecycle {
         pane.setOnDragDropped(this::handleDragDropped);
     }
 
+    /**
+     * 设置拖放文件格式不受支持时的提示回调.
+     *
+     * @param callback 接收不支持的文件
+     */
+    public void setOnUnsupportedFile(Consumer<File> callback) {
+        this.onUnsupportedFile = callback;
+    }
+
     @Override
     public void dispose() {
         if (attachedPane != null) {
@@ -143,7 +151,8 @@ public class DragDropHandler implements Lifecycle {
 
     private void handleDragOver(DragEvent event) {
         Dragboard db = event.getDragboard();
-        if (db.hasFiles() && hasSupportedFile(db.getFiles(), importerRegistry)) {
+        // Accept file drags so unsupported files can still surface a user hint on drop.
+        if (db.hasFiles()) {
             event.acceptTransferModes(TransferMode.COPY);
         }
         event.consume();
@@ -158,6 +167,8 @@ public class DragDropHandler implements Lifecycle {
         File supportedFile = findSupportedFile(db.getFiles(), importerRegistry);
         if (supportedFile != null) {
             modelLoadService.load(supportedFile);
+        } else if (onUnsupportedFile != null && !db.getFiles().isEmpty()) {
+            onUnsupportedFile.accept(db.getFiles().get(0));
         }
         event.setDropCompleted(supportedFile != null);
         event.consume();

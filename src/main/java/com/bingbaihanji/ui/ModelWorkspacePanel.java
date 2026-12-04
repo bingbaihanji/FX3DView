@@ -15,9 +15,11 @@ import javafx.geometry.Insets;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioButton;
 import javafx.scene.control.Slider;
 import javafx.scene.control.Tab;
@@ -28,6 +30,7 @@ import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -65,6 +68,15 @@ public final class ModelWorkspacePanel extends BorderPane {
 
     private final ToggleGroup measurementTools = new ToggleGroup();
 
+    // 页签容器与测量页控件, 用于四视口下禁用测量.
+    private TabPane tabs;
+
+    private VBox measureContent;
+
+    private RadioButton measureNoneButton;
+
+    private boolean measurementAvailable = true;
+
     private MeasurementController measurementController;
 
     // 模型操作按钮.
@@ -73,6 +85,8 @@ public final class ModelWorkspacePanel extends BorderPane {
     private final Button isolateSelectedButton = new Button("隔离选中");
 
     private final Button restoreVisibilityButton = new Button("恢复显示");
+
+    private final Button fitSelectedButton = new Button("适应选中");
 
     private final CheckBox clipEnabled = new CheckBox("启用剖切");
 
@@ -105,6 +119,8 @@ public final class ModelWorkspacePanel extends BorderPane {
 
     private Runnable onSelectionChanged;
 
+    private Consumer<List<String>> onFitSelection;
+
     private boolean updatingClipControls;
 
     /** 创建固定宽度的模型工作区面板. */
@@ -112,6 +128,7 @@ public final class ModelWorkspacePanel extends BorderPane {
         getStyleClass().add("workspace-panel");
         getStylesheets().add(Objects.requireNonNull(
                 getClass().getResource("/css/workspace-theme.css")).toExternalForm());
+        clipAxis.getStylesheets().addAll(getStylesheets());
         setPrefWidth(PANEL_WIDTH);
         setMinWidth(PANEL_WIDTH);
         setMaxWidth(PANEL_WIDTH);
@@ -197,11 +214,40 @@ public final class ModelWorkspacePanel extends BorderPane {
     public void bindMeasurementController(MeasurementController controller) {
         measurementController = Objects.requireNonNull(controller, "controller");
         measurementList.setItems(controller.getRecords());
-        measurementStatus.setText(controller.getStatusMessage());
+        measurementStatus.setText(measurementAvailable
+                ? controller.getStatusMessage() : "四视口暂不支持测量");
         controller.setOnChanged(changed -> {
-            measurementStatus.setText(changed.getStatusMessage());
+            measurementStatus.setText(measurementAvailable
+                    ? changed.getStatusMessage() : "四视口暂不支持测量");
             measurementList.refresh();
         });
+    }
+
+    /**
+     * Enables or disables measurement tools for the current viewport mode.
+     *
+     * @param available true when measurement is supported
+     */
+    public void setMeasurementAvailable(boolean available) {
+        measurementAvailable = available;
+        if (measureContent != null) {
+            measureContent.setDisable(!available);
+        }
+        if (!available) {
+            if (measurementController != null) {
+                measurementController.setActiveTool(MeasurementTool.NONE);
+            }
+            if (measureNoneButton != null) {
+                measureNoneButton.setSelected(true);
+            }
+            measurementStatus.setText("四视口暂不支持测量");
+            if (tabs != null) {
+                tabs.getSelectionModel().select(0);
+            }
+        } else {
+            measurementStatus.setText(measurementController == null
+                    ? "请选择测量工具" : measurementController.getStatusMessage());
+        }
     }
 
     /** Sets the callback invoked after a non-preview clipping operation is applied. */
@@ -225,6 +271,15 @@ public final class ModelWorkspacePanel extends BorderPane {
      */
     public void setOnSelectionChanged(Runnable callback) {
         this.onSelectionChanged = callback;
+    }
+
+    /**
+     * 设置适应选中网格的回调.
+     *
+     * @param callback 接收选中网格标识
+     */
+    public void setOnFitSelection(Consumer<List<String>> callback) {
+        this.onFitSelection = callback;
     }
 
     /** Returns the current primary-viewport clipping state. */
@@ -279,7 +334,7 @@ public final class ModelWorkspacePanel extends BorderPane {
         Tab performanceTab = new Tab("性能", createPerformanceContent());
         performanceTab.setClosable(false);
 
-        TabPane tabs = new TabPane(modelTab, measureTab, clipTab, performanceTab);
+        tabs = new TabPane(modelTab, measureTab, clipTab, performanceTab);
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
         return tabs;
     }
@@ -290,10 +345,15 @@ public final class ModelWorkspacePanel extends BorderPane {
         content.setPadding(new Insets(10.0));
         VBox.setVgrow(modelTree, Priority.ALWAYS);
 
-        HBox actions = new HBox(6.0, hideSelectedButton, isolateSelectedButton, restoreVisibilityButton);
+        FlowPane actions = new FlowPane();
+        actions.setHgap(6.0);
+        actions.setVgap(6.0);
+        actions.getChildren().addAll(
+                hideSelectedButton, isolateSelectedButton, restoreVisibilityButton, fitSelectedButton);
         hideSelectedButton.setOnAction(event -> hideSelected());
         isolateSelectedButton.setOnAction(event -> isolateSelected());
         restoreVisibilityButton.setOnAction(event -> restoreVisibility());
+        fitSelectedButton.setOnAction(event -> fitSelected());
         content.getChildren().addAll(modelTree, actions);
         return content;
     }
@@ -301,7 +361,9 @@ public final class ModelWorkspacePanel extends BorderPane {
     private VBox createMeasureContent() {
         VBox content = new VBox(8.0);
         content.setPadding(new Insets(10.0));
+        measureContent = content;
         RadioButton none = measurementRadio("无", MeasurementTool.NONE);
+        measureNoneButton = none;
         RadioButton coordinate = measurementRadio("坐标", MeasurementTool.COORDINATE);
         RadioButton distance = measurementRadio("距离", MeasurementTool.DISTANCE);
         RadioButton angle = measurementRadio("角度", MeasurementTool.ANGLE);
@@ -457,7 +519,7 @@ public final class ModelWorkspacePanel extends BorderPane {
         grid.addRow(row, label, value);
     }
 
-    // 配置层级树选择和文本渲染.
+    // 配置层级树选择, 可见性文本和右键操作.
     private void configureModelTree() {
         modelTree.setShowRoot(false);
         modelTree.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
@@ -468,12 +530,36 @@ public final class ModelWorkspacePanel extends BorderPane {
                 }
             }
         });
+
+        ContextMenu treeMenu = new ContextMenu();
+        MenuItem showItem = new MenuItem("显示选中");
+        showItem.setOnAction(event -> showSelected());
+        MenuItem hideItem = new MenuItem("隐藏选中");
+        hideItem.setOnAction(event -> hideSelected());
+        MenuItem isolateItem = new MenuItem("隔离选中");
+        isolateItem.setOnAction(event -> isolateSelected());
+        MenuItem fitItem = new MenuItem("适应选中");
+        fitItem.setOnAction(event -> fitSelected());
+        MenuItem restoreItem = new MenuItem("恢复显示");
+        restoreItem.setOnAction(event -> restoreVisibility());
+        treeMenu.getItems().addAll(showItem, hideItem, isolateItem, fitItem, restoreItem);
+
         modelTree.setCellFactory(tree -> {
             TreeCell<WorkspaceEntry> cell = new TreeCell<>() {
                 @Override
                 protected void updateItem(WorkspaceEntry entry, boolean empty) {
                     super.updateItem(entry, empty);
-                    setText(empty || entry == null ? null : entry.label());
+                    if (empty || entry == null) {
+                        setText(null);
+                        setOpacity(1.0);
+                        return;
+                    }
+                    boolean hidden = entry.meshId() != null && workspace != null
+                            && workspace.getDocument().isPresent()
+                            && workspace.getVisibilityByMeshId().containsKey(entry.meshId())
+                            && !workspace.isMeshVisible(entry.meshId());
+                    setText(entry.label() + (hidden ? " (隐藏)" : ""));
+                    setOpacity(hidden ? 0.55 : 1.0);
                 }
             };
             cell.setOnMouseClicked(event -> {
@@ -490,6 +576,13 @@ public final class ModelWorkspacePanel extends BorderPane {
                         }
                         event.consume();
                     }
+                }
+            });
+            cell.setOnContextMenuRequested(event -> {
+                if (!cell.isEmpty() && cell.getTreeItem() != null) {
+                    modelTree.getSelectionModel().select(cell.getTreeItem());
+                    treeMenu.show(cell, event.getScreenX(), event.getScreenY());
+                    event.consume();
                 }
             });
             return cell;
@@ -560,6 +653,15 @@ public final class ModelWorkspacePanel extends BorderPane {
         }
     }
 
+    // 显示当前所选网格.
+    private void showSelected() {
+        if (workspace == null) {
+            return;
+        }
+        workspace.getSelectedMeshIds().forEach(meshId -> workspace.setMeshVisible(meshId, true));
+        applyWorkspaceVisibility();
+    }
+
     // 应用隐藏所选网格操作.
     private void hideSelected() {
         if (workspace == null) {
@@ -587,6 +689,17 @@ public final class ModelWorkspacePanel extends BorderPane {
         applyWorkspaceVisibility();
     }
 
+    // 适应当前所选网格.
+    private void fitSelected() {
+        if (workspace == null || onFitSelection == null) {
+            return;
+        }
+        List<String> meshIds = new ArrayList<>(workspace.getSelectedMeshIds());
+        if (!meshIds.isEmpty()) {
+            onFitSelection.accept(List.copyOf(meshIds));
+        }
+    }
+
     // 将工作区可见性投射到主场景节点.
     private void applyWorkspaceVisibility() {
         if (scene != null) {
@@ -595,6 +708,7 @@ public final class ModelWorkspacePanel extends BorderPane {
         if (onVisibilityChanged != null) {
             onVisibilityChanged.run();
         }
+        modelTree.refresh();
         updateActionState();
     }
 
@@ -605,6 +719,7 @@ public final class ModelWorkspacePanel extends BorderPane {
         hideSelectedButton.setDisable(!hasSelection);
         isolateSelectedButton.setDisable(!hasSelection);
         restoreVisibilityButton.setDisable(!hasDocument);
+        fitSelectedButton.setDisable(!hasSelection);
         updateClipActionState();
     }
 

@@ -31,13 +31,16 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
 import javafx.scene.input.KeyCode;
+import javafx.geometry.BoundingBox;
 import javafx.geometry.Bounds;
+import javafx.scene.control.Alert;
 import javafx.scene.image.Image;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.MeshView;
 import javafx.stage.Stage;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.File;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +63,9 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
 
     private final ViewerComponents c = new ViewerComponents();
 
+    // 主窗口引用, 用于加载失败对话框的 owner.
+    private Stage primaryStage;
+
     /**
      * 无参构造器,供 GraalVM native-image 反射实例化使用
      */
@@ -75,6 +81,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
     @Override
     public void startWindowsThemeUI(Stage primaryStage) {
         log.info("启动 {} 版本", rotationStrategy.getStrategyName());
+        this.primaryStage = primaryStage;
 
         createCoreComponents();
         addCameraToScene();
@@ -123,7 +130,8 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
                 c.importerRegistry,
                 this::beforeModelInstall,
                 this::onModelLoaded,
-                task -> c.statusBar.bindToLoadingTask(task));
+                task -> c.statusBar.bindToLoadingTask(task),
+                this::showLoadFailure);
     }
 
     /**
@@ -171,11 +179,13 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
                 c.modelLoadService.getWorkspace());
         c.mainLayout.setBeforeMultiViewportEnter(c.menuEvent::resetPointCloudMode);
         c.mainLayout.setOnMultiViewportChanged(this::onMultiViewportChanged);
+        c.keyboardInteraction.setOnViewResetCompleted(c.mainLayout::fitCurrentModelToView);
         c.modelWorkspacePanel.setOnVisibilityChanged(c.mainLayout::applyWorkspaceVisibility);
         c.modelWorkspacePanel.setOnClipApplied(() ->
                 c.mainLayout.applyClippedMeshes(c.modelWorkspacePanel.getClippedMeshes()));
         c.modelWorkspacePanel.setOnMeshesActivated(this::highlightWorkspaceMeshes);
         c.modelWorkspacePanel.setOnSelectionChanged(c.pickingController::restorePickedVisuals);
+        c.modelWorkspacePanel.setOnFitSelection(this::fitWorkspaceSelection);
         c.menuNode.getModelInfoToggle().setSelected(false);
     }
 
@@ -184,6 +194,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void onMultiViewportChanged(boolean multiViewport) {
         c.menuEvent.applyMultiViewportMenuState(c.menuNode, multiViewport);
+        c.modelWorkspacePanel.setMeasurementAvailable(!multiViewport);
     }
 
     /**
@@ -191,7 +202,43 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void attachDragDrop() {
         c.dragDrop = new DragDropHandler(c.modelLoadService, c.importerRegistry);
+        c.dragDrop.setOnUnsupportedFile(this::showUnsupportedDrop);
         c.dragDrop.attachToPane(c.mainLayout.getCenterPane());
+    }
+
+    /**
+     * 显示模型加载失败对话框.
+     *
+     * @param file 加载失败的文件
+     * @param error 失败异常
+     */
+    private void showLoadFailure(File file, Throwable error) {
+        String detail = error == null || error.getMessage() == null
+                ? "未知错误" : error.getMessage();
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle("加载失败");
+        alert.setHeaderText("无法加载模型: " + file.getName());
+        alert.setContentText(detail);
+        if (primaryStage != null) {
+            alert.initOwner(primaryStage);
+        }
+        alert.showAndWait();
+    }
+
+    /**
+     * 显示拖放文件格式不支持提示.
+     *
+     * @param file 不支持的文件
+     */
+    private void showUnsupportedDrop(File file) {
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle("不支持的格式");
+        alert.setHeaderText("无法导入文件: " + file.getName());
+        alert.setContentText("当前仅支持已注册的 3D 模型格式.");
+        if (primaryStage != null) {
+            alert.initOwner(primaryStage);
+        }
+        alert.showAndWait();
     }
 
     /**
@@ -256,6 +303,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.statusBar.applyTheme(c.menuNode.isDarkTheme());
         c.modelWorkspacePanel.applyTheme(c.menuNode.isDarkTheme());
         c.measurementOverlay.applyTheme(c.menuNode.isDarkTheme());
+        c.mainLayout.applyTheme(c.menuNode.isDarkTheme());
     }
 
     /**
@@ -380,6 +428,55 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
             meshes.addAll(c.mainLayout.getMultiViewportLayout().findMeshViews(meshIds));
         }
         c.pickingController.highlightPickedMeshes(meshes);
+    }
+
+    /**
+     * 将相机适配到模型树当前选中的网格.
+     *
+     * @param meshIds 选中的稳定网格标识
+     */
+    private void fitWorkspaceSelection(List<String> meshIds) {
+        if (meshIds == null || meshIds.isEmpty()) {
+            return;
+        }
+        List<MeshView> meshes = new ArrayList<>();
+        if (c.mainLayout.isMultiViewport() && c.mainLayout.getMultiViewportLayout() != null) {
+            meshes.addAll(c.mainLayout.getMultiViewportLayout().findMainViewportMeshViews(meshIds));
+        } else {
+            c.modelLoadService.getCurrentScene().ifPresent(scene -> {
+                for (String meshId : meshIds) {
+                    scene.findNodeByMeshId(meshId)
+                            .filter(MeshView.class::isInstance)
+                            .map(MeshView.class::cast)
+                            .ifPresent(meshes::add);
+                }
+            });
+        }
+        Bounds selectionBounds = null;
+        for (MeshView mesh : meshes) {
+            Bounds nodeBounds = mesh.localToScene(mesh.getBoundsInLocal());
+            if (nodeBounds.isEmpty()) {
+                continue;
+            }
+            selectionBounds = unionBounds(selectionBounds, nodeBounds);
+        }
+        if (selectionBounds != null) {
+            c.mainLayout.fitToBounds(selectionBounds, true);
+        }
+    }
+
+    // 合并两个包围盒.
+    private static Bounds unionBounds(Bounds current, Bounds next) {
+        if (current == null) {
+            return next;
+        }
+        double minX = Math.min(current.getMinX(), next.getMinX());
+        double minY = Math.min(current.getMinY(), next.getMinY());
+        double minZ = Math.min(current.getMinZ(), next.getMinZ());
+        double maxX = Math.max(current.getMaxX(), next.getMaxX());
+        double maxY = Math.max(current.getMaxY(), next.getMaxY());
+        double maxZ = Math.max(current.getMaxZ(), next.getMaxZ());
+        return new BoundingBox(minX, minY, minZ, maxX - minX, maxY - minY, maxZ - minZ);
     }
 
     /**

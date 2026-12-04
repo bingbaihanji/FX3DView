@@ -12,7 +12,7 @@ mvn compile
 mvn package
 
 # 运行（打包后）
-java -jar bin/FX3DView-4.0-SNAPSHOT.jar
+java -jar bin/FX3DView-4.0-SNAPSHOT-shaded.jar
 ```
 
 - Java 25，JavaFX 25.0.3，Maven 项目。
@@ -20,7 +20,7 @@ java -jar bin/FX3DView-4.0-SNAPSHOT.jar
 - 项目未配置 `javafx-maven-plugin`，**`mvn javafx:run` 会报 `No plugin found for prefix 'javafx'`**。开发时在 IDE 中直接运行 `StartMain`，或先 `mvn package` 再执行上面的 jar 命令。
 - 全项目使用 Lombok（@Slf4j、@Getter）；maven-compiler-plugin 已配置注解处理器。
 - 日志：SLF4J + Logback（`src/main/resources/logback.xml`），输出到 `logs/`，按 INFO / DEBUG / WARN / ERROR 四类分文件，均 7 天滚动；另有彩色控制台输出。
-- shade 插件输出到 `bin/`（`shadedArtifactAttached=false`），antrun 在 initialize 阶段创建 `bin/` 目录。shade 还会在根目录生成 `dependency-reduced-pom.xml`（已提交），不要手动编辑。运行前确认 `bin/FX3DView-4.0-SNAPSHOT.jar` 存在；`bin/` 中若只有 `original-*.jar`，说明它不是最新的 shaded 产物。
+- shade 插件输出到 `bin/`（`shadedArtifactAttached=false`），实际产物为 `bin/FX3DView-4.0-SNAPSHOT-shaded.jar`。antrun 在 initialize 阶段创建 `bin/` 目录。shade 还会在根目录生成 `dependency-reduced-pom.xml`（已提交），不要手动编辑。
 - 没有测试框架依赖（无 JUnit）；`src/test/java/` 仅有实验性几何类，`mvn test` 不会执行实际测试。
 
 ## 架构
@@ -43,7 +43,7 @@ StartMain.main()
 
 `Fx3DViewerApp.startWindowsThemeUI()` 依次调用：
 
-1. `createCoreComponents()` — 创建 `Scene3DManager`、`CameraSystem`、`ViewingAxes`、`LightManager`、`StatusBar`、`ModelInfoPanel`；创建 `ImporterRegistry` 并注册 `ObjImporter`；创建窗口级 `ModelLoadService`。
+1. `createCoreComponents()` — 创建 `Scene3DManager`、`ModelPresentation`、`CameraSystem`、`ViewingAxes`、`LightManager`、`StatusBar`、`ModelWorkspacePanel`、`MeasurementOverlay`、`MeasurementController`；创建 `ImporterRegistry` 并注册 `ObjImporter`；创建窗口级 `ModelLoadService`（含失败反馈回调）。
 2. `addCameraToScene()` — 把相机变换层级挂到 `sceneManager.getRoot()`。
 3. `createInteractions()` — 创建 `PickingController`、`MouseInteraction`、`KeyboardInteraction`，并把 M 键回调绑定到 `MainLayout.toggleMultiViewport()`。
 4. `createMenuAndLayout()` — 创建 `MenuEvent`、`MenuNode`、`MainLayout`，并按当前策略预选旋转引擎菜单项。
@@ -52,7 +52,7 @@ StartMain.main()
 7. `setupMenuFunctions()` — 注册全部菜单功能，并设置 `primaryStage.setOnCloseRequest(disposeComponents)`。
 8. `syncViewingAxes()`、`setupMiniAxesSync()` — 初始辅助轴同步；拖拽旋转后同步多视口迷你轴并刷新点云 billboard。
 
-`ViewerComponents` 聚合：Scene3DManager、CameraSystem、ViewingAxes、PickingController、MouseInteraction、KeyboardInteraction、MainLayout、MenuEvent、LightManager、StatusBar、ModelInfoPanel、MenuNode、DragDropHandler、ImporterRegistry、ModelLoadService。
+`ViewerComponents` 聚合：ModelPresentation、Scene3DManager、CameraSystem、ViewingAxes、PickingController、MouseInteraction、KeyboardInteraction、MainLayout、MenuEvent、LightManager、StatusBar、ModelWorkspacePanel、MenuNode、DragDropHandler、ImporterRegistry、ModelLoadService、MeasurementController、MeasurementOverlay。
 
 ### RotationStrategy 接口
 
@@ -96,6 +96,9 @@ void updateFromAffine();
 - 环境光开关会为 4 个视口分别增删 `AmbientLight`。
 - **相机归属约束**：JavaFX 的一个 Camera 节点只能属于一个 SubScene/场景图。进入多视口时，相机变换层级会从主场景根移入视口 0 的根节点并执行 `subScene.setCamera(null)`；切回单视图时反向操作。修改这块逻辑时必须保留移除/重挂步骤。
 - 模型通过 `MultiViewportLayout.populateFromModel()` 克隆到各视口：每个 `MeshView` 复制节点与变换，但共享同一个 `TriangleMesh`（节省 GPU 内存）；法线组（id `normalLines`）不克隆。每次进入多视口都会重新克隆。
+- 克隆优先使用 `SceneModelAdapter` 保存的原始网格映射，避免主视口已剖切时把派生网格当成原始网格。
+- 进入多视口和刷新克隆时同步工作区可见性、当前剖切结果与 `ModelPresentation` 展示状态；四视口下测量工具禁用，避免 overlay 不显示和坐标转换错位。
+- 模型树双击高亮会把主场景节点和四个视口克隆一起交给 `PickingController`，因此四视口均能看到高亮。
 - `Fx3DViewerApp.setupMiniAxesSync()` 在拖拽旋转时同步视口 0 的迷你轴，并调用 `MenuEvent.refreshPointCloud()` 刷新点云 billboard。
 
 ### 模型加载管线
@@ -113,14 +116,26 @@ void updateFromAffine();
 - `ObjImporter` 将 OBJ 解析为 `TriangleMesh`（`MeshView`）或 `PolygonMesh`（`PolygonMeshView`），缓冲区 64KB。内部类 `ObjModel` 用关键字→解析器分发；`PolyObjModel` 额外存储多边形面。
 - `loading/` 包关键类：`Model3D`、`MaterialData`、`MtlReader`、`SmoothingGroups`、`PolygonMesh`、`PolygonMeshView`。
 
+### 模型工作区、测量与剖切
+
+- `workspace` 包：`ModelDocument` 持有 OBJ 元数据与 `ModelMesh`，`ModelWorkspace` 持有选择、逐网格可见性和一次隔离快照，`SceneModelAdapter` 是唯一创建文档 MeshView 的组件并保存稳定网格 ID 映射。
+- `ModelLoadService` 解析成功后先安装文档到 `ModelWorkspace` 与 `currentScene`，再由 `onModelLoaded` 显示工作台并适配相机。
+- `ModelWorkspacePanel` 固定在 `BorderPane` 左侧（320px），无模型时隐藏；页签为模型/测量/剖切/性能。
+- 模型树双击节点会收集其下全部网格 ID，高亮主场景与四视口克隆；单击选择会清除旧高亮。右键菜单支持显示/隐藏/隔离/适应选中/恢复。
+- `MeasurementController` 只接受带稳定网格 ID 的 MeshView；`MeasurementOverlay` 设置 mouseTransparent，标记尺寸按模型包围盒缩放，颜色随主题切换。四视口下测量页禁用并提示，四视口恢复时重新启用。
+- `ClipController` + `SceneModelAdapter` 按 X/Y/Z 轴派生剖切网格；`ClipMeshBuilder` 对 POINT_TEXCOORD 三角形执行真实平面求交，其他格式回退为整三角过滤。关闭/重置/取消极大模型确认必须恢复原始网格，派生缓存每次重建前清空。
+- `MultiViewportLayout` 同步工作区可见性、剖切结果和高亮；克隆使用 `ModelWorkspacePanel.getOriginalMeshes()` 提供的原始网格映射。
+
 ### 菜单、布局与 UI
 
-- `MainLayout` 组装 `BorderPane`：顶部 `MenuBar`，中央 Pane（`SubScene` + 左上 `ViewingAxes` 叠加画布），底部 `StatusBar`，右侧 `ModelInfoPanel`（默认隐藏）。SubScene 尺寸跟随中心 Pane。
-- `MenuEvent` 是实例级门面，委托给 `ShadingHandler`、`PointCloudHandler`、`LightingEventHandler`、`ScreenshotHandler`；自身保存线框/背面剔除状态。
+- `MainLayout` 组装 `BorderPane`：顶部 `MenuBar`，中央 Pane（`SubScene` + 左上 `ViewingAxes` 叠加画布），底部 `StatusBar`，左侧 `ModelWorkspacePanel`（无模型时隐藏）。SubScene 尺寸跟随中心 Pane。
+- `MenuEvent` 是实例级门面，委托给 `ShadingHandler`、`PointCloudHandler`、`LightingEventHandler`、`ScreenshotHandler`；线框/背面剔除/可见性由 `ModelPresentation` 统一管理。
 - 功能入口：导入/清空模型、截图、背景色、光照、着色模式、点云、包围盒、法线显示、背面剔除、模型信息面板、预设视角、正交投影、多视口、重置视角、切换旋转引擎；“视图”菜单另有切换主题。
-- `KeyboardInteraction` 快捷键：Z 重置视角、X 切换坐标轴、V 切换模型显隐、Space 自动旋转、R 随机旋转、M 切换多视口。
-- `MouseInteraction`：左键拖拽 ArcBall 旋转（Ctrl 减速）、右键拖拽平移（Ctrl 减速 / Shift 加速）、滚轮缩放（Shift 加速）、Ctrl+滚轮调 FOV（正交模式下调 Scale）、点击拾取（Ctrl 选中 / Shift 切换线框）。
+- 工作台主题：`src/main/resources/css/workspace-theme.css` + `theme-dark/theme-light` 样式类；`ModelWorkspacePanel.applyTheme` 只切换样式类，`ViewingAxes` 画布背景和测量 overlay 颜色也随主题变化。
+- `KeyboardInteraction` 快捷键：Z 重置视角（重置后重新 fit 当前模型）、X 切换坐标轴、V 切换模型显隐、Space 自动旋转、R 随机旋转、M 切换多视口。
+- `MouseInteraction`：左键拖拽 ArcBall 旋转（Ctrl 减速）、右键拖拽平移（Ctrl 减速 / Shift 加速）、滚轮缩放（动态钳位，Shift 加速）、Ctrl+滚轮调 FOV、普通左键拾取（Ctrl 选择 / Shift 切换线框）。
 - `StatusBar` 显示 FPS、顶点/面/尺寸、相机 Z、旋转策略，以及加载进度与取消按钮。
+- 加载失败和不支持格式通过 `ModelLoadService.onLoadFailed` 与 `DragDropHandler.onUnsupportedFile` 弹出提示。
 
 ### Windows 暗色标题栏
 
@@ -128,7 +143,7 @@ void updateFromAffine();
 
 ### 着色模式
 
-`ShadingHandler` 通过 `ShadingMode` 枚举支持五种模式：`TEXTURED`（贴图）、`SOLID`（纯色）、`WIREFRAME`（线框）、`OVERLAY`（线框叠加）、`NORMAL_COLOR`（法线着色）。`MenuEvent` 将着色操作委托给它。
+`ShadingMode` 枚举支持五种模式：`TEXTURED`（贴图）、`SOLID`（纯色）、`WIREFRAME`（线框）、`OVERLAY`（线框叠加）、`NORMAL_COLOR`（法线着色）。`ShadingHandler` 只负责菜单绑定，实际材质/DrawMode/CullFace 由 `ModelPresentation` 应用到主场景和四视口根节点。
 
 ### 点云渲染
 
@@ -153,6 +168,9 @@ void updateFromAffine();
 - **MenuEvent** 为实例级（每个窗口独立管理灯光、线框、点云模式等状态）。旧版静态版本会导致跨窗口状态共享问题。
 - **`matrix/package-info.java`** 包含详细的 ArcBall 算法中文文档。
 - **`GroupTransform.RotateOrder`** 枚举包含 `XZY`，但构造器 switch 未处理该值（使用它不会添加任何变换）；新增顺序时需同时补枚举和构造器。
+- **四视口测量**：`MeasurementOverlay` 只挂在主场景根，进入四视口时会禁用测量页并清空未完成拾取；后续要支持四视口测量，需要把 overlay 挂到视口 0 并修正坐标转换。
+- **剖切截面**：`ClipMeshBuilder` 对 POINT_TEXCOORD 做真实求交，但不生成截面封口；其他顶点格式回退为整三角过滤。
+- **工作台主题边界**：工作台按钮/页签/树/列表/滑块/ComboBox 按钮区、ViewingAxes 画布和测量 overlay 已随主题切换；JavaFX MenuBar 的 ContextMenu 仍是默认皮肤。
 
 ## 线程安全注意
 
@@ -161,15 +179,17 @@ void updateFromAffine();
 - `LightManager.openControlDialog()` 在 FX 线程检查 `controlDialog.isShowing()` 并复用已显示的对话框（无同步锁，不要在后台线程调用）。
 - `AutoRotationAnimation.isRunning` 和 `lastNow` 声明为 `volatile`，确保跨线程可见。
 - `StatusBar.currentTask` 声明为 `volatile`，确保加载任务引用的跨线程可见；`bindToLoadingTask()` 通过监听 `stateProperty` 收尾，不会覆盖 Task 已有的 `onSucceeded` 等处理器。
-- 所有 UI 状态（`MenuEvent`、`ShadingHandler`、`MultiViewportLayout` 实例字段）仅从 JavaFX Application Thread 访问。
+- 所有 UI 状态（`MenuEvent`、`ShadingHandler`、`ModelWorkspacePanel`、`MeasurementController`、`ClipController`、`MultiViewportLayout` 实例字段）仅从 JavaFX Application Thread 访问。
+- `ModelLoadService.onLoadFailed` 和 `DragDropHandler.onUnsupportedFile` 都在 FX 线程触发，可直接弹出 `Alert`。
 
 ## 扩展点
 
 - **新增模型格式**：实现 `Importer`，在 `Fx3DViewerApp.createCoreComponents()` 中注册工厂；菜单过滤器和拖放会自动支持。
-- **新增着色模式**：在 `ShadingMode` 增加枚举值，并在 `ShadingHandler.applyShadingMode()` 与 `MenuNode` 中补充对应菜单项。
+- **新增着色模式**：在 `ShadingMode` 增加枚举值，并在 `ModelPresentation.applyRoot()` 与 `MenuNode`/`ShadingHandler` 中补充对应菜单项。
 - **新增快捷键**：在 `KeyboardInteraction.handleKeyPressed()` 的 switch 中添加。
 - **新增预设视角**：在 `ViewPreset` 中添加枚举值，并在 `MenuNode`/`MenuEvent.setupPresetViews()` 中绑定菜单。
 - **新增生命周期资源**：实现 `Lifecycle` 并在 `Fx3DViewerApp.disposeComponents()` 中释放。
+- **新增工作台工具**：优先在 `ModelWorkspacePanel` 增加页签内容，通过 `ModelWorkspace`/`SceneModelAdapter` 操作文档状态，并通过 `MainLayout` 同步到多视口。
 
 ## 修改规则
 

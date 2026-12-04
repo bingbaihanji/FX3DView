@@ -38,6 +38,9 @@ public class KeyboardInteraction implements Lifecycle {
 
     private Runnable onMultiViewportToggle;
 
+    // 重置视角后重新适配模型的回调.
+    private Runnable onViewResetCompleted;
+
     /**
      * 构造函数
      *
@@ -88,8 +91,20 @@ public class KeyboardInteraction implements Lifecycle {
      */
     private void resetCamera() {
         cameraSystem.resetCamera();
+        if (onViewResetCompleted != null) {
+            onViewResetCompleted.run();
+        }
         viewingAxes.updateAxes(cameraSystem.getRotationStrategy().getRotationAffine());
         log.info("相机已重置");
+    }
+
+    /**
+     * 设置重置视角后的重新适配回调.
+     *
+     * @param callback 回调
+     */
+    public void setOnViewResetCompleted(Runnable callback) {
+        this.onViewResetCompleted = callback;
     }
 
     /**

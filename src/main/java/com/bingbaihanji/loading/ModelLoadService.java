@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -47,6 +48,9 @@ public class ModelLoadService implements Lifecycle {
 
     private final Consumer<Task<Group>> onTaskCreated;
 
+    // 加载失败后的用户反馈回调.
+    private final BiConsumer<File, Throwable> onLoadFailed;
+
     private final ModelWorkspace workspace = new ModelWorkspace();
 
     private final SceneModelAdapter sceneModelAdapter = new SceneModelAdapter();
@@ -66,12 +70,22 @@ public class ModelLoadService implements Lifecycle {
                             Runnable beforeModelInstall,
                             Runnable onModelLoaded,
                             Consumer<Task<Group>> onTaskCreated) {
+        this(world, moleculeGroup, registry, beforeModelInstall, onModelLoaded, onTaskCreated, null);
+    }
+
+    public ModelLoadService(Group world, Group moleculeGroup,
+                            ImporterRegistry registry,
+                            Runnable beforeModelInstall,
+                            Runnable onModelLoaded,
+                            Consumer<Task<Group>> onTaskCreated,
+                            BiConsumer<File, Throwable> onLoadFailed) {
         this.world = Objects.requireNonNull(world, "world 不能为空");
         this.moleculeGroup = Objects.requireNonNull(moleculeGroup, "moleculeGroup 不能为空");
         this.registry = Objects.requireNonNull(registry, "registry 不能为空");
         this.beforeModelInstall = beforeModelInstall;
         this.onModelLoaded = onModelLoaded;
         this.onTaskCreated = onTaskCreated;
+        this.onLoadFailed = onLoadFailed;
     }
 
     private static String getExtension(String fileName) {
@@ -183,6 +197,9 @@ public class ModelLoadService implements Lifecycle {
                 log.info("模型加载已被用户取消: {}", file);
             } else {
                 log.error("加载模型失败: {}", file, ex);
+                if (onLoadFailed != null) {
+                    onLoadFailed.accept(file, ex);
+                }
             }
         });
 
