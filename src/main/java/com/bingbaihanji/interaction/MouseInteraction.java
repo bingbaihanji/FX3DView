@@ -2,6 +2,7 @@ package com.bingbaihanji.interaction;
 
 import com.bingbaihanji.camera.CameraConfig;
 import com.bingbaihanji.camera.CameraSystem;
+import com.bingbaihanji.measurement.MeasurementController;
 import com.bingbaihanji.view.ViewingAxes;
 import com.bingbaihanji.world.GroupTransform;
 import javafx.scene.Node;
@@ -37,6 +38,8 @@ public class MouseInteraction {
 
     private double mouseDeltaX, mouseDeltaY;
 
+    private MeasurementController measurementController;
+
 
     /**
      * 构造函数
@@ -54,6 +57,11 @@ public class MouseInteraction {
         this.cameraSystem = cameraSystem;
         this.viewingAxes = viewingAxes;
         this.pickingController = pickingController;
+    }
+
+    /** Routes primary clicks to measurement while a measurement tool is active. */
+    public void setMeasurementController(MeasurementController controller) {
+        this.measurementController = controller;
     }
 
     /**
@@ -161,6 +169,14 @@ public class MouseInteraction {
         }
 
         PickResult pickResult = me.getPickResult();
+
+        if (measurementController != null
+                && measurementController.getActiveTool() != com.bingbaihanji.measurement.MeasurementTool.NONE) {
+            measurementController.handlePick(pickResult);
+            me.consume();
+            return;
+        }
+
         Node hitNode = pickResult.getIntersectedNode();
 
         // === 情况 1:点在 MeshView 上 ===
@@ -186,7 +202,7 @@ public class MouseInteraction {
 
         // === 情况 2:点在空白处 ===
         if (me.isControlDown()) {
-            pickingController.restorePickedMesh();
+            pickingController.clearPickedMesh();
             me.consume();
         }
     }

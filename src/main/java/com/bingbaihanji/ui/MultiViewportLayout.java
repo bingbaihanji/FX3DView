@@ -8,6 +8,7 @@ import com.bingbaihanji.interaction.PickingController;
 import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.view.MiniAxes;
 import com.bingbaihanji.view.ViewingAxes;
+import com.bingbaihanji.workspace.ModelWorkspace;
 import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.AmbientLight;
@@ -27,10 +28,13 @@ import javafx.scene.layout.RowConstraints;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.MeshView;
+import javafx.scene.shape.TriangleMesh;
 import javafx.scene.transform.Rotate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * 多视口布局:2×2 GridPane,4个独立视口
@@ -476,6 +480,66 @@ public class MultiViewportLayout extends GridPane {
     }
 
     /**
+     * 将工作区可见性应用到当前所有多视口克隆.
+     *
+     * @param workspace 当前模型工作区
+     */
+    public void applyWorkspaceVisibility(ModelWorkspace workspace) {
+        Objects.requireNonNull(workspace, "Workspace cannot be null");
+        Map<String, Boolean> visibilityByMeshId = workspace.getVisibilityByMeshId();
+        for (Group root : registeredModelRoots) {
+            applyWorkspaceVisibility(root, visibilityByMeshId);
+        }
+    }
+
+    /**
+     * 将主视口最终剖切结果同步到所有克隆视口.
+     *
+     * @param clippedMeshes 稳定网格标识到派生网格的映射, 空映射表示恢复原始网格
+     */
+    public void applyClippedMeshes(Map<String, TriangleMesh> clippedMeshes) {
+        Map<String, TriangleMesh> meshes = clippedMeshes == null ? Map.of() : clippedMeshes;
+        for (Group root : registeredModelRoots) {
+            applyClippedMeshes(root, meshes);
+        }
+    }
+
+    private void applyClippedMeshes(Node node, Map<String, TriangleMesh> clippedMeshes) {
+        if (node instanceof MeshView meshView && meshView.getUserData() instanceof String meshId) {
+            TriangleMesh clipped = clippedMeshes.get(meshId);
+            if (clipped != null) {
+                meshView.setMesh(clipped);
+            } else if (sharedModel != null) {
+                Node original = findMeshNode(sharedModel, meshId);
+                if (original instanceof MeshView originalMesh) {
+                    meshView.setMesh(originalMesh.getMesh());
+                }
+            }
+            return;
+        }
+        if (node instanceof Group group) {
+            for (Node child : group.getChildren()) {
+                applyClippedMeshes(child, clippedMeshes);
+            }
+        }
+    }
+
+    private Node findMeshNode(Node node, String meshId) {
+        if (node instanceof MeshView meshView && meshId.equals(meshView.getUserData())) {
+            return meshView;
+        }
+        if (node instanceof Group group) {
+            for (Node child : group.getChildren()) {
+                Node result = findMeshNode(child, meshId);
+                if (result != null) {
+                    return result;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * 构建共享模型子树:
      * 从 moleculeGroup 克隆完整的节点树,跳过 "normalLines"(法线可视化).
      * <p>
@@ -501,9 +565,12 @@ public class MultiViewportLayout extends GridPane {
             } else if (child instanceof MeshView mesh) {
                 // 直接挂载的 MeshView(异常情况,但也处理)
                 MeshView copy = new MeshView(mesh.getMesh());
+                copy.setId(mesh.getId());
+                copy.setUserData(mesh.getUserData());
                 copy.setMaterial(presentation.originalMaterialOf(mesh));
                 copy.setDrawMode(mesh.getDrawMode());
                 copy.setCullFace(mesh.getCullFace());
+                copy.setVisible(mesh.isVisible());
                 copy.getTransforms().addAll(mesh.getTransforms());
                 result.getChildren().add(copy);
             }
@@ -536,9 +603,12 @@ public class MultiViewportLayout extends GridPane {
                     continue;
                 }
                 MeshView copy = new MeshView(mesh.getMesh());
+                copy.setId(mesh.getId());
+                copy.setUserData(mesh.getUserData());
                 copy.setMaterial(presentation.originalMaterialOf(mesh));
                 copy.setDrawMode(mesh.getDrawMode());
                 copy.setCullFace(mesh.getCullFace());
+                copy.setVisible(mesh.isVisible());
                 copy.getTransforms().addAll(mesh.getTransforms());
                 clone.getChildren().add(copy);
             } else if (child instanceof Group groupChild) {
@@ -546,6 +616,22 @@ public class MultiViewportLayout extends GridPane {
             }
         }
         return clone;
+    }
+
+    // 递归应用稳定网格标识对应的可见性.
+    private void applyWorkspaceVisibility(Node node, Map<String, Boolean> visibilityByMeshId) {
+        if (node instanceof MeshView mesh) {
+            Object userData = mesh.getUserData();
+            if (userData instanceof String meshId && visibilityByMeshId.containsKey(meshId)) {
+                mesh.setVisible(Boolean.TRUE.equals(visibilityByMeshId.get(meshId)));
+            }
+            return;
+        }
+        if (node instanceof Group group) {
+            for (Node child : group.getChildren()) {
+                applyWorkspaceVisibility(child, visibilityByMeshId);
+            }
+        }
     }
 
     // ==================== 环境光 ====================

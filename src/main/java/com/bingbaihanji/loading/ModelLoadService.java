@@ -100,6 +100,13 @@ public class ModelLoadService implements Lifecycle {
     }
 
     /**
+     * 清除当前场景映射,避免清空模型后保留旧节点引用.
+     */
+    public void clearCurrentScene() {
+        currentScene = null;
+    }
+
+    /**
      * 兼容旧调用点的一次性加载入口.新代码优先使用每个窗口独立的实例方法.
      */
     public static Task<Group> loadModelFile(File file, Group world, Group moleculeGroup,

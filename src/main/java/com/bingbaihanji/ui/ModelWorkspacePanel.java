@@ -1,0 +1,617 @@
+package com.bingbaihanji.ui;
+
+import com.bingbaihanji.clip.ClipAxis;
+import com.bingbaihanji.clip.ClipController;
+import com.bingbaihanji.clip.ClipPlaneState;
+import com.bingbaihanji.measurement.MeasurementController;
+import com.bingbaihanji.measurement.MeasurementRecord;
+import com.bingbaihanji.measurement.MeasurementTool;
+import com.bingbaihanji.workspace.ModelDocument;
+import com.bingbaihanji.workspace.ModelMesh;
+import com.bingbaihanji.workspace.ModelWorkspace;
+import com.bingbaihanji.workspace.SceneModelAdapter;
+import javafx.scene.shape.TriangleMesh;
+import javafx.geometry.Insets;
+import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListCell;
+import javafx.scene.control.ListView;
+import javafx.scene.control.RadioButton;
+import javafx.scene.control.Slider;
+import javafx.scene.control.Tab;
+import javafx.scene.control.TabPane;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.TreeCell;
+import javafx.scene.control.TreeItem;
+import javafx.scene.control.TreeView;
+import javafx.scene.layout.Background;
+import javafx.scene.layout.BackgroundFill;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
+import javafx.scene.paint.Color;
+
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * 模型工作区面板, 显示文档层级和导入性能摘要.
+ */
+public final class ModelWorkspacePanel extends BorderPane {
+
+    private static final double PANEL_WIDTH = 320.0;
+
+    // 文档层级树.
+    private final TreeView<WorkspaceEntry> modelTree = new TreeView<>();
+
+    // 通过稳定网格标识快速定位树叶.
+    private final Map<String, TreeItem<WorkspaceEntry>> meshItemsById = new LinkedHashMap<>();
+
+    // 性能页使用的字段标签.
+    private final Map<String, Label> performanceValues = new LinkedHashMap<>();
+
+    private final ListView<MeasurementRecord> measurementList = new ListView<>();
+
+    private final Label measurementStatus = new Label("Select a measurement tool.");
+
+    private final ToggleGroup measurementTools = new ToggleGroup();
+
+    private MeasurementController measurementController;
+
+    // 模型操作按钮.
+    private final Button hideSelectedButton = new Button("Hide");
+
+    private final Button isolateSelectedButton = new Button("Isolate");
+
+    private final Button restoreVisibilityButton = new Button("Restore");
+
+    private final CheckBox clipEnabled = new CheckBox("Enabled");
+
+    private final ComboBox<ClipAxis> clipAxis = new ComboBox<>();
+
+    private final Slider clipPosition = new Slider(0.0, 1.0, 0.5);
+
+    private final CheckBox clipReverse = new CheckBox("Reverse");
+
+    private final Button clipReset = new Button("Reset");
+
+    private final CheckBox clipExtremeConfirmation = new CheckBox("Confirm extreme model clipping");
+
+    private final ClipController clipController = new ClipController();
+
+    // 当前工作区和主场景映射.
+    private ModelWorkspace workspace;
+
+    private SceneModelAdapter.AdaptedScene scene;
+
+    // 防止外部拾取更新树时回写选择状态.
+    private boolean updatingTreeSelection;
+
+    // 可见性变更后的外部布局同步回调.
+    private Runnable onVisibilityChanged;
+
+    private Runnable onClipApplied;
+
+    private boolean updatingClipControls;
+
+    /** 创建固定宽度的模型工作区面板. */
+    public ModelWorkspacePanel() {
+        setPrefWidth(PANEL_WIDTH);
+        setMinWidth(PANEL_WIDTH);
+        setMaxWidth(PANEL_WIDTH);
+        setCenter(createTabs());
+        configureModelTree();
+        configureClipControls();
+        clipController.setOnApplied(() -> {
+            if (onClipApplied != null) {
+                onClipApplied.run();
+            }
+        });
+        updateActionState();
+        applyTheme(true);
+    }
+
+    /**
+     * 显示一次成功导入后的活动文档和主场景状态.
+     *
+     * @param workspace 活动模型工作区
+     * @param scene 主视口中的渲染场景
+     */
+    public void showDocument(ModelWorkspace workspace, SceneModelAdapter.AdaptedScene scene) {
+        this.workspace = Objects.requireNonNull(workspace, "Workspace cannot be null");
+        this.scene = scene;
+        workspace.getDocument().ifPresentOrElse(this::populateDocument, this::clearDocument);
+        if (scene != null) {
+            clipController.install(workspace, scene);
+            syncClipControls();
+        } else {
+            clipController.clear();
+        }
+        if (scene != null) {
+            scene.applyVisibility(workspace);
+        }
+        updateActionState();
+    }
+
+    /** 清除已加载文档的层级和性能信息. */
+    public void clearDocument() {
+        workspace = null;
+        scene = null;
+        clipController.clear();
+        meshItemsById.clear();
+        modelTree.setRoot(null);
+        setPerformanceValues(null);
+        updateActionState();
+    }
+
+    /**
+     * 将外部拾取的稳定网格标识同步到层级树.
+     *
+     * @param meshId 被拾取的网格标识, null 表示取消选择
+     */
+    public void selectMesh(String meshId) {
+        updatingTreeSelection = true;
+        try {
+            modelTree.getSelectionModel().clearSelection();
+            TreeItem<WorkspaceEntry> meshItem = meshItemsById.get(meshId);
+            if (meshItem != null) {
+                modelTree.getSelectionModel().select(meshItem);
+                scrollTo(meshItem);
+            }
+        } finally {
+            updatingTreeSelection = false;
+        }
+        updateActionState();
+    }
+
+    /**
+     * 设置可见性变更后的布局同步回调.
+     *
+     * @param callback 多视口刷新回调
+     */
+    public void setOnVisibilityChanged(Runnable callback) {
+        this.onVisibilityChanged = callback;
+    }
+
+    /** Binds the measure tab to the viewer measurement controller. */
+    public void bindMeasurementController(MeasurementController controller) {
+        measurementController = Objects.requireNonNull(controller, "controller");
+        measurementList.setItems(controller.getRecords());
+        measurementStatus.setText(controller.getStatusMessage());
+        controller.setOnChanged(changed -> {
+            measurementStatus.setText(changed.getStatusMessage());
+            measurementList.refresh();
+        });
+    }
+
+    /** Sets the callback invoked after a non-preview clipping operation is applied. */
+    public void setOnClipApplied(Runnable callback) {
+        this.onClipApplied = callback;
+    }
+
+    /** Returns the current primary-viewport clipping state. */
+    public ClipPlaneState getClipState() {
+        return clipController.getState();
+    }
+
+    /** Returns the controller for final-apply synchronization with cloned viewports. */
+    public ClipController getClipController() {
+        return clipController;
+    }
+
+    /**
+     * 返回当前主视口的剖切派生网格.
+     *
+     * @return 稳定网格标识到派生网格的映射
+     */
+    public Map<String, TriangleMesh> getClippedMeshes() {
+        return scene == null ? Map.of() : scene.getClippedMeshesByMeshId();
+    }
+
+    /**
+     * 应用工作区面板颜色主题.
+     *
+     * @param dark 是否使用深色主题
+     */
+    public void applyTheme(boolean dark) {
+        String background = dark ? "#2b2b2b" : "#f0f0f0";
+        String text = dark ? "#e0e0e0" : "#1a1a1a";
+        setBackground(new Background(new BackgroundFill(Color.web(background), null, null)));
+        modelTree.setStyle("-fx-control-inner-background: " + background + "; -fx-text-fill: " + text + ";");
+        performanceValues.values().forEach(label -> label.setTextFill(Color.web(text)));
+        measurementStatus.setTextFill(Color.web(text));
+    }
+
+    // 创建模型, 占位和性能标签页.
+    private TabPane createTabs() {
+        Tab modelTab = new Tab("Model", createModelContent());
+        modelTab.setClosable(false);
+
+        Tab measureTab = new Tab("Measure", createMeasureContent());
+        measureTab.setClosable(false);
+
+        Tab clipTab = new Tab("Clip", createClipContent());
+        clipTab.setClosable(false);
+
+        Tab performanceTab = new Tab("Performance", createPerformanceContent());
+        performanceTab.setClosable(false);
+
+        TabPane tabs = new TabPane(modelTab, measureTab, clipTab, performanceTab);
+        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        return tabs;
+    }
+
+    // 创建模型层级和可见性操作区.
+    private VBox createModelContent() {
+        VBox content = new VBox(8.0);
+        content.setPadding(new Insets(10.0));
+        VBox.setVgrow(modelTree, Priority.ALWAYS);
+
+        HBox actions = new HBox(6.0, hideSelectedButton, isolateSelectedButton, restoreVisibilityButton);
+        hideSelectedButton.setOnAction(event -> hideSelected());
+        isolateSelectedButton.setOnAction(event -> isolateSelected());
+        restoreVisibilityButton.setOnAction(event -> restoreVisibility());
+        content.getChildren().addAll(modelTree, actions);
+        return content;
+    }
+
+    // 创建后续工具使用的明确不可用容器.
+    private VBox createUnavailableContent() {
+        VBox content = new VBox();
+        content.setPadding(new Insets(12.0));
+        content.getChildren().add(new Label("Unavailable"));
+        return content;
+    }
+
+    private VBox createMeasureContent() {
+        VBox content = new VBox(8.0);
+        content.setPadding(new Insets(10.0));
+        RadioButton none = measurementRadio("None", MeasurementTool.NONE);
+        RadioButton coordinate = measurementRadio("Coordinate", MeasurementTool.COORDINATE);
+        RadioButton distance = measurementRadio("Distance", MeasurementTool.DISTANCE);
+        RadioButton angle = measurementRadio("Angle", MeasurementTool.ANGLE);
+        RadioButton area = measurementRadio("Triangle area", MeasurementTool.TRIANGLE_AREA);
+        none.setSelected(true);
+        content.getChildren().add(new VBox(4.0, none, coordinate, distance, angle, area));
+        measurementStatus.setWrapText(true);
+        measurementList.setPlaceholder(new Label("No measurements"));
+        measurementList.setCellFactory(list -> new ListCell<>() {
+            @Override
+            protected void updateItem(MeasurementRecord record, boolean empty) {
+                super.updateItem(record, empty);
+                if (empty || record == null) {
+                    setText(null);
+                } else if (record.tool() == MeasurementTool.COORDINATE) {
+                    setText(record.label());
+                } else if (record.tool() == MeasurementTool.ANGLE) {
+                    setText(record.label() + ": " + String.format("%.3f deg", record.value()));
+                } else {
+                    setText(record.label() + ": " + String.format("%.3f", record.value()));
+                }
+            }
+        });
+        VBox.setVgrow(measurementList, Priority.ALWAYS);
+        Button delete = new Button("Delete selected");
+        delete.setOnAction(event -> {
+            if (measurementController != null) {
+                measurementController.deleteRecord(measurementList.getSelectionModel().getSelectedItem());
+            }
+        });
+        Button clear = new Button("Clear all");
+        clear.setOnAction(event -> {
+            if (measurementController != null) {
+                measurementController.clearRecords();
+            }
+        });
+        content.getChildren().addAll(measurementStatus, measurementList, new HBox(6.0, delete, clear));
+        return content;
+    }
+
+    private RadioButton measurementRadio(String label, MeasurementTool tool) {
+        RadioButton radio = new RadioButton(label);
+        radio.setToggleGroup(measurementTools);
+        radio.setOnAction(event -> {
+            if (measurementController != null) {
+                measurementController.setActiveTool(tool);
+            }
+        });
+        return radio;
+    }
+
+    private VBox createClipContent() {
+        VBox content = new VBox(10.0);
+        content.setPadding(new Insets(12.0));
+        clipAxis.getItems().setAll(ClipAxis.values());
+        clipAxis.setValue(ClipAxis.X);
+        clipAxis.setMaxWidth(Double.MAX_VALUE);
+        clipPosition.setMaxWidth(Double.MAX_VALUE);
+        clipReset.setOnAction(event -> {
+            clipController.reset();
+            syncClipControls();
+        });
+        content.getChildren().addAll(clipEnabled, new Label("Axis"), clipAxis,
+                new Label("Position"), clipPosition, clipReverse, clipExtremeConfirmation, clipReset);
+        return content;
+    }
+
+    private void configureClipControls() {
+        clipEnabled.selectedProperty().addListener((obs, oldValue, selected) -> {
+            if (!updatingClipControls) {
+                clipController.setEnabled(selected);
+            }
+        });
+        clipAxis.valueProperty().addListener((obs, oldValue, selected) -> {
+            if (!updatingClipControls && selected != null) {
+                clipController.setAxis(selected);
+            }
+        });
+        clipPosition.valueProperty().addListener((obs, oldValue, selected) -> {
+            if (!updatingClipControls) {
+                clipController.setPositionPreview(selected.doubleValue());
+            }
+        });
+        clipPosition.valueChangingProperty().addListener((obs, oldValue, changing) -> {
+            if (!changing && !updatingClipControls) {
+                clipController.applyPositionNow();
+            }
+        });
+        clipReverse.selectedProperty().addListener((obs, oldValue, selected) -> {
+            if (!updatingClipControls) {
+                clipController.setReversed(selected);
+            }
+        });
+        clipExtremeConfirmation.selectedProperty().addListener((obs, oldValue, selected) -> {
+            if (!updatingClipControls) {
+                clipController.setExtremeConfirmed(selected);
+                updateClipActionState();
+            }
+        });
+    }
+
+    private void syncClipControls() {
+        updatingClipControls = true;
+        try {
+            var state = clipController.getState();
+            clipEnabled.setSelected(state.enabled());
+            clipAxis.setValue(state.axis());
+            clipPosition.setValue(state.normalizedPosition());
+            clipReverse.setSelected(state.reversed());
+            clipExtremeConfirmation.setSelected(false);
+        } finally {
+            updatingClipControls = false;
+        }
+        updateClipActionState();
+    }
+
+    private void updateClipActionState() {
+        boolean hasDocument = workspace != null && workspace.getDocument().isPresent();
+        boolean allowed = hasDocument && clipController.isControlsAllowed();
+        clipEnabled.setDisable(!allowed);
+        clipAxis.setDisable(!allowed);
+        clipPosition.setDisable(!allowed);
+        clipReverse.setDisable(!allowed);
+        clipReset.setDisable(!hasDocument);
+        clipExtremeConfirmation.setVisible(clipController.isExtremeModel());
+        clipExtremeConfirmation.setManaged(clipController.isExtremeModel());
+    }
+
+    // 创建性能摘要表格.
+    private GridPane createPerformanceContent() {
+        GridPane grid = new GridPane();
+        grid.setPadding(new Insets(12.0));
+        grid.setHgap(8.0);
+        grid.setVgap(8.0);
+        addPerformanceRow(grid, 0, "Source");
+        addPerformanceRow(grid, 1, "Size");
+        addPerformanceRow(grid, 2, "Meshes");
+        addPerformanceRow(grid, 3, "Vertices");
+        addPerformanceRow(grid, 4, "Faces");
+        addPerformanceRow(grid, 5, "Objects");
+        addPerformanceRow(grid, 6, "Groups");
+        addPerformanceRow(grid, 7, "Materials");
+        addPerformanceRow(grid, 8, "Protection");
+        return grid;
+    }
+
+    // 添加单个性能标签和值标签.
+    private void addPerformanceRow(GridPane grid, int row, String labelText) {
+        Label label = new Label(labelText);
+        Label value = new Label("--");
+        value.setWrapText(true);
+        performanceValues.put(labelText, value);
+        grid.addRow(row, label, value);
+    }
+
+    // 配置层级树选择和文本渲染.
+    private void configureModelTree() {
+        modelTree.setShowRoot(false);
+        modelTree.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
+            if (!updatingTreeSelection) {
+                selectTreeItem(selected);
+            }
+        });
+        modelTree.setCellFactory(tree -> new TreeCell<>() {
+            @Override
+            protected void updateItem(WorkspaceEntry entry, boolean empty) {
+                super.updateItem(entry, empty);
+                setText(empty || entry == null ? null : entry.label());
+            }
+        });
+    }
+
+    // 根据文档元数据建立 Object -> Group -> Material -> Mesh 层级.
+    private void populateDocument(ModelDocument document) {
+        meshItemsById.clear();
+        TreeItem<WorkspaceEntry> root = new TreeItem<>(new WorkspaceEntry(documentName(document), null));
+        Map<String, Map<String, Map<String, List<ModelMesh>>>> hierarchy = new LinkedHashMap<>();
+        for (ModelMesh mesh : document.getMeshes()) {
+            hierarchy.computeIfAbsent(mesh.getObjectName(), ignored -> new LinkedHashMap<>())
+                    .computeIfAbsent(mesh.getGroupName(), ignored -> new LinkedHashMap<>())
+                    .computeIfAbsent(mesh.getMaterialName(), ignored -> new ArrayList<>())
+                    .add(mesh);
+        }
+
+        hierarchy.forEach((objectName, groups) -> {
+            TreeItem<WorkspaceEntry> objectItem = new TreeItem<>(new WorkspaceEntry("Object: " + objectName, null));
+            root.getChildren().add(objectItem);
+            groups.forEach((groupName, materials) -> {
+                TreeItem<WorkspaceEntry> groupItem = new TreeItem<>(new WorkspaceEntry("Group: " + groupName, null));
+                objectItem.getChildren().add(groupItem);
+                materials.forEach((materialName, meshes) -> {
+                    TreeItem<WorkspaceEntry> materialItem = new TreeItem<>(
+                            new WorkspaceEntry("Material: " + materialName, null));
+                    groupItem.getChildren().add(materialItem);
+                    for (ModelMesh mesh : meshes) {
+                        TreeItem<WorkspaceEntry> meshItem = new TreeItem<>(
+                                new WorkspaceEntry("Mesh: " + mesh.getId(), mesh.getId()));
+                        materialItem.getChildren().add(meshItem);
+                        meshItemsById.put(mesh.getId(), meshItem);
+                    }
+                    materialItem.setExpanded(true);
+                });
+                groupItem.setExpanded(true);
+            });
+            objectItem.setExpanded(true);
+        });
+        root.setExpanded(true);
+        modelTree.setRoot(root);
+        setPerformanceValues(document);
+    }
+
+    // 将树中的选择归一化成文档网格选择.
+    private void selectTreeItem(TreeItem<WorkspaceEntry> selected) {
+        if (workspace == null) {
+            return;
+        }
+        List<String> meshIds = new ArrayList<>();
+        collectMeshIds(selected, meshIds);
+        workspace.selectMeshes(meshIds);
+        updateActionState();
+    }
+
+    // 收集一个层级节点下的全部叶网格标识.
+    private void collectMeshIds(TreeItem<WorkspaceEntry> item, Collection<String> meshIds) {
+        if (item == null) {
+            return;
+        }
+        WorkspaceEntry entry = item.getValue();
+        if (entry != null && entry.meshId() != null) {
+            meshIds.add(entry.meshId());
+        }
+        for (TreeItem<WorkspaceEntry> child : item.getChildren()) {
+            collectMeshIds(child, meshIds);
+        }
+    }
+
+    // 应用隐藏所选网格操作.
+    private void hideSelected() {
+        if (workspace == null) {
+            return;
+        }
+        workspace.hideSelected();
+        applyWorkspaceVisibility();
+    }
+
+    // 应用隔离所选网格操作.
+    private void isolateSelected() {
+        if (workspace == null) {
+            return;
+        }
+        workspace.isolateSelected();
+        applyWorkspaceVisibility();
+    }
+
+    // 应用可见性恢复操作.
+    private void restoreVisibility() {
+        if (workspace == null) {
+            return;
+        }
+        workspace.restoreVisibility();
+        applyWorkspaceVisibility();
+    }
+
+    // 将工作区可见性投射到主场景节点.
+    private void applyWorkspaceVisibility() {
+        if (scene != null) {
+            scene.applyVisibility(workspace);
+        }
+        if (onVisibilityChanged != null) {
+            onVisibilityChanged.run();
+        }
+        updateActionState();
+    }
+
+    // 根据当前文档和选择状态更新操作可用性.
+    private void updateActionState() {
+        boolean hasDocument = workspace != null && workspace.getDocument().isPresent();
+        boolean hasSelection = hasDocument && !workspace.getSelectedMeshIds().isEmpty();
+        hideSelectedButton.setDisable(!hasSelection);
+        isolateSelectedButton.setDisable(!hasSelection);
+        restoreVisibilityButton.setDisable(!hasDocument);
+        updateClipActionState();
+    }
+
+    // 设置性能页值或其空状态.
+    private void setPerformanceValues(ModelDocument document) {
+        if (document == null) {
+            performanceValues.values().forEach(label -> label.setText("--"));
+            return;
+        }
+        performanceValues.get("Source").setText(documentName(document));
+        performanceValues.get("Size").setText(formatBytes(document.getPreflight().fileSizeBytes()));
+        performanceValues.get("Meshes").setText(Integer.toString(document.getMeshes().size()));
+        performanceValues.get("Vertices").setText(String.format("%,d", document.getPreflight().vertices()));
+        performanceValues.get("Faces").setText(String.format("%,d", document.getPreflight().faces()));
+        performanceValues.get("Objects").setText(String.format("%,d", document.getPreflight().objects()));
+        performanceValues.get("Groups").setText(String.format("%,d", document.getPreflight().groups()));
+        performanceValues.get("Materials").setText(String.format("%,d", document.getPreflight().materials()));
+        performanceValues.get("Protection").setText(document.getPreflight().capability().name());
+    }
+
+    // 返回适用于面板显示的源文件名称.
+    private String documentName(ModelDocument document) {
+        return document.getSourcePath().map(this::fileName)
+                .or(() -> document.getSourceUri().map(URI::toString))
+                .or(() -> document.getSourceUrl().map(Object::toString))
+                .orElse("Unknown source");
+    }
+
+    // 返回路径末段文件名称.
+    private String fileName(Path path) {
+        Path fileName = path.getFileName();
+        return fileName == null ? path.toString() : fileName.toString();
+    }
+
+    // 格式化源文件字节数.
+    private String formatBytes(long bytes) {
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        if (bytes < 1024L * 1024L) {
+            return String.format("%.1f KB", bytes / 1024.0);
+        }
+        return String.format("%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    // 将拾取到的树叶滚动到可见区域.
+    private void scrollTo(TreeItem<WorkspaceEntry> item) {
+        int row = modelTree.getRow(item);
+        if (row >= 0) {
+            modelTree.scrollTo(row);
+        }
+    }
+
+    // 树节点的显示文本和可选稳定网格标识.
+    private record WorkspaceEntry(String label, String meshId) {
+    }
+}

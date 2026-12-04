@@ -6,6 +6,8 @@ import com.bingbaihanji.interaction.KeyboardInteraction;
 import com.bingbaihanji.interaction.MouseInteraction;
 import com.bingbaihanji.interaction.PickingController;
 import com.bingbaihanji.lighting.LightManager;
+import com.bingbaihanji.measurement.MeasurementController;
+import com.bingbaihanji.measurement.MeasurementOverlay;
 import com.bingbaihanji.loading.ImporterRegistry;
 import com.bingbaihanji.loading.ModelLoadService;
 import com.bingbaihanji.menu.MenuEvent;
@@ -13,7 +15,7 @@ import com.bingbaihanji.menu.MenuNode;
 import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
 import com.bingbaihanji.ui.MainLayout;
-import com.bingbaihanji.ui.ModelInfoPanel;
+import com.bingbaihanji.ui.ModelWorkspacePanel;
 import com.bingbaihanji.ui.StatusBar;
 import com.bingbaihanji.view.ViewingAxes;
 
@@ -49,7 +51,7 @@ class ViewerComponents {
 
     StatusBar statusBar;
 
-    ModelInfoPanel modelInfoPanel;
+    ModelWorkspacePanel modelWorkspacePanel;
 
     MenuNode menuNode;
 
@@ -58,4 +60,8 @@ class ViewerComponents {
     ImporterRegistry importerRegistry;
 
     ModelLoadService modelLoadService;
+
+    MeasurementController measurementController;
+
+    MeasurementOverlay measurementOverlay;
 }

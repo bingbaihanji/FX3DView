@@ -6,6 +6,8 @@ import com.bingbaihanji.interaction.PickingController;
 import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
 import com.bingbaihanji.view.ViewingAxes;
+import com.bingbaihanji.workspace.ModelWorkspace;
+import javafx.scene.shape.TriangleMesh;
 import javafx.geometry.Bounds;
 import javafx.scene.Group;
 import javafx.scene.SceneAntialiasing;
@@ -17,6 +19,7 @@ import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
 
 import java.util.function.Consumer;
+import java.util.Map;
 
 /**
  * 主布局管理器
@@ -42,7 +45,7 @@ public class MainLayout {
 
     private final StatusBar statusBar;
 
-    private final ModelInfoPanel modelInfoPanel;
+    private final ModelWorkspacePanel modelWorkspacePanel;
 
     private final Scene3DManager sceneManager;
 
@@ -55,6 +58,8 @@ public class MainLayout {
     private final ViewingAxes viewingAxes;
 
     private final ModelPresentation presentation;
+
+    private final ModelWorkspace modelWorkspace;
 
     private MultiViewportLayout multiViewportLayout;
 
@@ -89,10 +94,11 @@ public class MainLayout {
                       ViewingAxes viewingAxes,
                       MenuBar menuBar,
                       StatusBar statusBar,
-                      ModelInfoPanel modelInfoPanel,
+                      ModelWorkspacePanel modelWorkspacePanel,
                       MouseInteraction mouseInteraction,
                       PickingController pickingController,
-                      ModelPresentation presentation) {
+                      ModelPresentation presentation,
+                      ModelWorkspace modelWorkspace) {
 
         // 创建3D子场景
         this.subScene = new SubScene(
@@ -136,17 +142,18 @@ public class MainLayout {
         this.sceneManager = sceneManager;
         this.cameraSystem = cameraSystem;
         this.statusBar = statusBar;
-        this.modelInfoPanel = modelInfoPanel;
+        this.modelWorkspacePanel = modelWorkspacePanel;
         this.mouseInteraction = mouseInteraction;
         this.pickingController = pickingController;
         this.viewingAxes = viewingAxes;
         this.presentation = presentation;
+        this.modelWorkspace = modelWorkspace;
         rootPane.setCenter(centerPane);
         rootPane.setTop(menuBar);
         rootPane.setBottom(statusBar);
-        rootPane.setRight(modelInfoPanel);
-        modelInfoPanel.setVisible(false);
-        modelInfoPanel.setManaged(false);
+        rootPane.setRight(modelWorkspacePanel);
+        modelWorkspacePanel.setVisible(false);
+        modelWorkspacePanel.setManaged(false);
     }
 
     /**
@@ -195,10 +202,22 @@ public class MainLayout {
     }
 
     /**
-     * 获取模型信息面板
+     * 获取模型工作区面板.
+     *
+     * @return 模型工作区面板
      */
-    public ModelInfoPanel getModelInfoPanel() {
-        return modelInfoPanel;
+    public ModelWorkspacePanel getModelWorkspacePanel() {
+        return modelWorkspacePanel;
+    }
+
+    /**
+     * 兼容旧调用方的模型信息面板访问方法.
+     *
+     * @return 当前模型工作区面板
+     */
+    @Deprecated
+    public ModelWorkspacePanel getModelInfoPanel() {
+        return modelWorkspacePanel;
     }
 
     /**
@@ -234,11 +253,13 @@ public class MainLayout {
                         presentation
                 );
                 multiViewportLayout.populateFromModel();
+                multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
                 multiViewportLayout.bindToPane(centerPane);
             } else {
                 // 已有布局:将相机层级移回视口 0 并重新挂载相机引用
                 multiViewportLayout.reattachCameraToViewport0();
                 multiViewportLayout.populateFromModel();
+                multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
             }
             centerPane.getChildren().clear();
             centerPane.getChildren().add(multiViewportLayout);
@@ -284,6 +305,24 @@ public class MainLayout {
         return multiViewportLayout;
     }
 
+    /** 将当前工作区可见性刷新到多视口克隆. */
+    public void applyWorkspaceVisibility() {
+        if (isMultiViewport && multiViewportLayout != null) {
+            multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
+        }
+    }
+
+    /**
+     * 将主视口剖切结果同步到多视口克隆.
+     *
+     * @param clippedMeshes 稳定网格标识到派生网格的映射
+     */
+    public void applyClippedMeshes(Map<String, TriangleMesh> clippedMeshes) {
+        if (multiViewportLayout != null) {
+            multiViewportLayout.applyClippedMeshes(clippedMeshes);
+        }
+    }
+
     /**
      * 设置进入多视口前的准备动作（例如关闭点云模式）
      */
@@ -306,6 +345,7 @@ public class MainLayout {
             return;
         }
         multiViewportLayout.populateFromModel();
+        multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
         fitMultiViewportIfNeeded(bounds);
     }
 

@@ -13,12 +13,15 @@ import com.bingbaihanji.loading.ModelLoadService;
 import com.bingbaihanji.loading.ObjImporter;
 import com.bingbaihanji.menu.MenuEvent;
 import com.bingbaihanji.menu.MenuNode;
+import com.bingbaihanji.measurement.MeasurementController;
+import com.bingbaihanji.measurement.MeasurementOverlay;
 import com.bingbaihanji.rotation.QuaternionRotation;
 import com.bingbaihanji.rotation.RotationStrategy;
 import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
+import com.bingbaihanji.workspace.ModelCapability;
 import com.bingbaihanji.ui.MainLayout;
-import com.bingbaihanji.ui.ModelInfoPanel;
+import com.bingbaihanji.ui.ModelWorkspacePanel;
 import com.bingbaihanji.ui.StatusBar;
 import com.bingbaihanji.view.ViewingAxes;
 import javafx.scene.Scene;
@@ -27,6 +30,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
+import javafx.scene.input.KeyCode;
 import javafx.geometry.Bounds;
 import javafx.scene.image.Image;
 import javafx.scene.paint.Color;
@@ -34,6 +38,7 @@ import javafx.stage.Stage;
 import lombok.extern.slf4j.Slf4j;
 
 import java.net.URL;
+import java.util.List;
 
 /**
  * 统一的3D查看器应用程序
@@ -89,6 +94,12 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void createCoreComponents() {
         c.sceneManager = new Scene3DManager();
+        c.measurementOverlay = new MeasurementOverlay();
+        c.measurementOverlay.attachTo(c.sceneManager.getRoot());
+        c.measurementController = new MeasurementController();
+        c.measurementController.setWorldTransform(c.sceneManager.getRoot()::sceneToLocal);
+        c.measurementController.setOnChanged(controller ->
+                c.measurementOverlay.refresh(controller.getRecords()));
         c.presentation = new ModelPresentation();
         c.presentation.registerRoot(c.sceneManager.getMoleculeGroup());
         c.cameraSystem = new CameraSystem(rotationStrategy);
@@ -96,7 +107,8 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.lightManager = new LightManager(c.sceneManager.getWorld());
         // 方向光默认关闭,不调用 attachToScene(),由用户通过菜单手动开启
         c.statusBar = new StatusBar(c.cameraSystem, c.sceneManager);
-        c.modelInfoPanel = new ModelInfoPanel();
+        c.modelWorkspacePanel = new ModelWorkspacePanel();
+        c.modelWorkspacePanel.bindMeasurementController(c.measurementController);
 
         // 创建导入器注册表并注册 OBJ 格式(新增格式在此注册即可)
         c.importerRegistry = new ImporterRegistry();
@@ -122,9 +134,11 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void createInteractions() {
         c.pickingController = new PickingController();
+        c.pickingController.setOnPickedMeshChanged(this::syncPickedMeshSelection);
         // 展示状态变化前先还原拾取高亮，避免临时材质覆盖着色模式
         c.presentation.setBeforeApply(c.pickingController::restorePickedMesh);
         c.mouseInteraction = new MouseInteraction(c.cameraSystem, c.viewingAxes, c.pickingController);
+        c.mouseInteraction.setMeasurementController(c.measurementController);
         c.keyboardInteraction = new KeyboardInteraction(
                 c.cameraSystem, c.sceneManager, c.viewingAxes, c.presentation);
         c.keyboardInteraction.setOnMultiViewportToggle(() -> c.mainLayout.toggleMultiViewport());
@@ -148,10 +162,14 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
 
         // 创建UI布局
         c.mainLayout = new MainLayout(c.sceneManager, c.cameraSystem, c.viewingAxes,
-                c.menuNode.getMenuBar(), c.statusBar, c.modelInfoPanel,
-                c.mouseInteraction, c.pickingController, c.presentation);
+                c.menuNode.getMenuBar(), c.statusBar, c.modelWorkspacePanel,
+                c.mouseInteraction, c.pickingController, c.presentation,
+                c.modelLoadService.getWorkspace());
         c.mainLayout.setBeforeMultiViewportEnter(c.menuEvent::resetPointCloudMode);
         c.mainLayout.setOnMultiViewportChanged(this::onMultiViewportChanged);
+        c.modelWorkspacePanel.setOnVisibilityChanged(c.mainLayout::applyWorkspaceVisibility);
+        c.modelWorkspacePanel.setOnClipApplied(() ->
+                c.mainLayout.applyClippedMeshes(c.modelWorkspacePanel.getClippedMeshes()));
     }
 
     /**
@@ -174,6 +192,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
      */
     private void beforeModelInstall() {
         c.pickingController.restorePickedMesh();
+        c.measurementController.clearRecords();
         c.menuEvent.resetModelVisualization(c.menuNode);
     }
 
@@ -184,8 +203,17 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.statusBar.updateModelStats();
         Bounds bounds = c.sceneManager.getMoleculeGroup().getBoundsInParent();
         c.sceneManager.rebuildBoundingBox(bounds);
-        c.sceneManager.rebuildNormals();
-        c.modelInfoPanel.updateFromModel(c.sceneManager.getMoleculeGroup(), "已加载模型");
+        ModelCapability capability = c.modelLoadService.getWorkspace().getDocument()
+                .map(document -> document.getPreflight().capability())
+                .orElse(ModelCapability.NORMAL);
+        c.sceneManager.resetNormals();
+        c.menuNode.getNormalToggle().setDisable(capability != ModelCapability.NORMAL);
+        c.menuNode.getPlotsMode().setDisable(capability != ModelCapability.NORMAL);
+        if (capability == ModelCapability.NORMAL && c.menuNode.getNormalToggle().isSelected()) {
+            c.sceneManager.rebuildNormals();
+        }
+        c.modelWorkspacePanel.showDocument(c.modelLoadService.getWorkspace(),
+                c.modelLoadService.getCurrentScene().orElse(null));
 
         // 新模型安装后重置展示状态缓存，并按包围盒适配主相机
         c.presentation.resetForNewModel(c.sceneManager.getMoleculeGroup());
@@ -218,7 +246,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.menuNode.toggleMenuTheme();
         setThemeBackground(primaryStage, c.mainLayout.getSubScene());
         c.statusBar.applyTheme(c.menuNode.isDarkTheme());
-        c.modelInfoPanel.applyTheme(c.menuNode.isDarkTheme());
+        c.modelWorkspacePanel.applyTheme(c.menuNode.isDarkTheme());
     }
 
     /**
@@ -235,6 +263,13 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.mouseInteraction.attachToSubScene(c.mainLayout.getSubScene());
         Scene scene = new Scene(c.mainLayout.getRootPane());
         c.keyboardInteraction.attachToScene(scene);
+        scene.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, event -> {
+            if (event.getCode() == KeyCode.ESCAPE
+                    && c.measurementController.getActiveTool() != com.bingbaihanji.measurement.MeasurementTool.NONE) {
+                c.measurementController.cancelPending();
+                event.consume();
+            }
+        });
         primaryStage.setScene(scene);
     }
 
@@ -263,16 +298,23 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.menuEvent.menuToggleBoundingBox(c.menuNode, c.sceneManager);
         c.menuEvent.menuToggleNormals(c.menuNode, c.sceneManager);
         c.menuEvent.menuToggleBackFaceCulling(c.menuNode);
-        c.menuEvent.menuToggleModelInfo(c.menuNode, c.modelInfoPanel);
+        c.menuEvent.menuToggleModelInfo(c.menuNode, c.modelWorkspacePanel);
         c.menuEvent.setupShadingModes(c.menuNode);
         c.menuEvent.menuToggleDirectionalLight(c.menuNode, c.lightManager);
         c.menuEvent.menuDirectionalLight(c.menuNode, c.lightManager);
         c.menuEvent.menuClearModel(c.menuNode, c.sceneManager, () -> {
             c.modelLoadService.cancelCurrentLoad();
+            c.modelLoadService.clearCurrentScene();
             c.pickingController.restorePickedMesh();
+            c.measurementController.clearRecords();
+            c.modelLoadService.getWorkspace().clear();
+            c.sceneManager.resetNormals();
+            c.menuNode.getNormalToggle().setDisable(false);
+            c.menuNode.getPlotsMode().setDisable(false);
             c.statusBar.updateModelStats();
-            c.modelInfoPanel.setVisible(false);
-            c.modelInfoPanel.setManaged(false);
+            c.modelWorkspacePanel.clearDocument();
+            c.modelWorkspacePanel.setVisible(false);
+            c.modelWorkspacePanel.setManaged(false);
             c.presentation.resetForNewModel(c.sceneManager.getMoleculeGroup());
             c.mainLayout.refreshMultiViewportModels(
                     c.sceneManager.getMoleculeGroup().getBoundsInParent());
@@ -297,6 +339,16 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
     private void updateStrategyUI(Stage primaryStage) {
         c.statusBar.updateStrategyLabel();
         primaryStage.setTitle(windowTitle + " - " + c.cameraSystem.getRotationStrategy().getStrategyName());
+    }
+
+    // 将主视口拾取同步到工作区和层级树, 不让高亮材质承担状态职责.
+    private void syncPickedMeshSelection(String meshId) {
+        if (meshId == null) {
+            c.modelLoadService.getWorkspace().selectMeshes(List.of());
+        } else {
+            c.modelLoadService.getWorkspace().selectMeshes(List.of(meshId));
+        }
+        c.modelWorkspacePanel.selectMesh(meshId);
     }
 
     /**

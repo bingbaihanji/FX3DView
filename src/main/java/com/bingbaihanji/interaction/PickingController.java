@@ -7,6 +7,8 @@ import javafx.scene.shape.CullFace;
 import javafx.scene.shape.DrawMode;
 import javafx.scene.shape.MeshView;
 
+import java.util.function.Consumer;
+
 /**
  *
  * @author bingbaihanji
@@ -30,6 +32,9 @@ public class PickingController {
     // 记录原始 CullFace(用于还原)
     private CullFace pickedOldCullFace;
 
+    // 拾取状态变更后接收稳定网格标识的监听器.
+    private Consumer<String> onPickedMeshChanged;
+
 
     // 选中模型高亮(状态型,高对比,不依赖光照)
 
@@ -37,7 +42,7 @@ public class PickingController {
 
         // === 情况 1:再次点击同一个 Mesh → 还原 ===
         if (mesh == pickedMesh) {
-            restorePickedMesh();
+            clearPickedMesh();
             return;
         }
 
@@ -67,6 +72,7 @@ public class PickingController {
         // ③ 钝高光,避免"亮斑"
         selectedMat.setSpecularPower(8);
         mesh.setMaterial(selectedMat);
+        notifyPickedMeshChanged(mesh);
     }
 
 
@@ -74,6 +80,7 @@ public class PickingController {
     public void restorePickedMesh() {
 
         if (pickedMesh == null) {
+            notifyPickedMeshChanged(null);
             return;
         }
 
@@ -100,6 +107,22 @@ public class PickingController {
         pickedOldDrawMode = null;
         pickedOldCullFace = null;
         pickedWireframe = false;
+        notifyPickedMeshChanged(null);
+    }
+
+    /** 清除当前拾取的视觉高亮并发布用户取消选择状态. */
+    public void clearPickedMesh() {
+        restorePickedMesh();
+        notifyPickedMeshChanged(null);
+    }
+
+    /**
+     * 设置拾取网格变化监听器.
+     *
+     * @param listener 接收稳定网格标识, 取消拾取时接收 null
+     */
+    public void setOnPickedMeshChanged(Consumer<String> listener) {
+        this.onPickedMeshChanged = listener;
     }
 
     // Shift + 左键 → 切换网格状态
@@ -149,6 +172,18 @@ public class PickingController {
 
             pickedWireframe = false;
         }
+    }
+
+    // 将节点用户数据中的稳定网格标识发布给非渲染层.
+    private void notifyPickedMeshChanged(MeshView mesh) {
+        if (onPickedMeshChanged == null) {
+            return;
+        }
+        Object userData = mesh == null ? null : mesh.getUserData();
+        if (mesh != null && !(userData instanceof String)) {
+            return;
+        }
+        onPickedMeshChanged.accept(userData instanceof String meshId ? meshId : null);
     }
 
 }

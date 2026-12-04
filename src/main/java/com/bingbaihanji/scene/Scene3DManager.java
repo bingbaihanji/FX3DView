@@ -49,6 +49,8 @@ public class Scene3DManager {
      */
     private final Group normalGroup;
 
+    private boolean normalsBuilt;
+
     /**
      * 辅助视图旋转变换
      */
@@ -119,6 +121,9 @@ public class Scene3DManager {
      * 切换法线可视化
      */
     public void toggleNormalVisibility() {
+        if (!normalsBuilt) {
+            rebuildNormals();
+        }
         normalGroup.setVisible(!normalGroup.isVisible());
     }
 
@@ -145,10 +150,18 @@ public class Scene3DManager {
      */
     public void rebuildNormals() {
         NormalVisualizer.buildNormalLines(moleculeGroup, normalGroup);
+        normalsBuilt = true;
         // 模型加载后 moleculeGroup 子节点被清空,需重新添加(放在最后以保证渲染顺序正确)
         if (!moleculeGroup.getChildren().contains(normalGroup)) {
             moleculeGroup.getChildren().add(normalGroup);
         }
+    }
+
+    /** 清除法线缓存, 供新模型安装或清空模型时调用. */
+    public void resetNormals() {
+        normalGroup.getChildren().clear();
+        normalGroup.setVisible(false);
+        normalsBuilt = false;
     }
 
     // ==================== Getters ====================
