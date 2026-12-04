@@ -170,6 +170,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.modelWorkspacePanel.setOnVisibilityChanged(c.mainLayout::applyWorkspaceVisibility);
         c.modelWorkspacePanel.setOnClipApplied(() ->
                 c.mainLayout.applyClippedMeshes(c.modelWorkspacePanel.getClippedMeshes()));
+        c.menuNode.getModelInfoToggle().setSelected(true);
     }
 
     /**

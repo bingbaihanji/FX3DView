@@ -152,8 +152,8 @@ public class MainLayout {
         rootPane.setTop(menuBar);
         rootPane.setBottom(statusBar);
         rootPane.setRight(modelWorkspacePanel);
-        modelWorkspacePanel.setVisible(false);
-        modelWorkspacePanel.setManaged(false);
+        modelWorkspacePanel.setVisible(true);
+        modelWorkspacePanel.setManaged(true);
     }
 
     /**
