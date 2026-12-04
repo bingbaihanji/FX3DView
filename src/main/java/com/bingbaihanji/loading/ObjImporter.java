@@ -1,5 +1,8 @@
 package com.bingbaihanji.loading;
 
+import com.bingbaihanji.workspace.ModelDocument;
+import com.bingbaihanji.workspace.ModelMesh;
+import com.bingbaihanji.workspace.ModelPreflight;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableFloatArray;
 import javafx.collections.ObservableIntegerArray;
@@ -25,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 
 /**
@@ -81,12 +85,12 @@ public class ObjImporter implements Importer {
 
     @Override
     public Model3D load(URL url) throws IOException {
-        return read(url, false, null);
+        return read(url, false, null, url, null, true);
     }
 
     @Override
     public Model3D loadAsPoly(URL url) throws IOException {
-        return read(url, true, null);
+        return read(url, true, null, null, null, true);
     }
 
     /**
@@ -103,7 +107,7 @@ public class ObjImporter implements Importer {
      */
     @Override
     public Model3D load(URL url, Importer.ProgressCallback callback) throws IOException {
-        return read(url, false, callback);
+        return read(url, false, callback, url, null, true);
     }
 
     /**
@@ -115,7 +119,25 @@ public class ObjImporter implements Importer {
      * @throws IOException 如果加载失败或被取消
      */
     public Model3D loadAsPoly(URL url, Importer.ProgressCallback callback) throws IOException {
-        return read(url, true, callback);
+        return read(url, true, callback, null, null, true);
+    }
+
+    /**
+     * ���� OBJ �ļ�Ϊ�ṹ��ģ���ĵ�,������ JavaFX �����ڵ�.
+     *
+     * @param url OBJ �ļ� URL
+     * @param sourcePath ģ���ĵ���Դ·��
+     * @param preflight ��̨Ԥ�����ռ���������
+     * @param callback ������Ȼص�
+     * @return ������ɵ�ģ���ĵ�
+     * @throws IOException ��ȡ OBJ ʧ��ʱ�׳�
+     */
+    public ModelDocument loadDocument(URL url, ModelPreflight preflight, Importer.ProgressCallback callback)
+            throws IOException {
+        Objects.requireNonNull(url, "Source URL cannot be null");
+        Objects.requireNonNull(preflight, "Preflight cannot be null");
+        ObjModel model = read(url, false, callback, url, preflight, false);
+        return model.getParsedDocument();
     }
 
     @Override
@@ -137,7 +159,8 @@ public class ObjImporter implements Importer {
      * @return 解析后的模型
      * @throws IOException 读取失败或被取消
      */
-    private ObjModel read(URL url, boolean asPolygon, Importer.ProgressCallback callback) throws IOException {
+    private ObjModel read(URL url, boolean asPolygon, Importer.ProgressCallback callback, URL sourceUrl,
+                          ModelPreflight preflight, boolean createLegacyMeshViews) throws IOException {
         log("Reading from URL: " + url + " as polygon: " + asPolygon);
 
         ObjModel model = asPolygon
@@ -186,6 +209,10 @@ public class ObjImporter implements Importer {
 
         model.addMesh(model.key);
 
+        if (!asPolygon) {
+            model.createDocument(sourceUrl, preflight, Math.max(contentLength, 0));
+        }
+
         log("Totally loaded " + (model.vertices.size() / 3.) + " vertices, "
                 + (model.uvs.size() / 2.) + " uvs, "
                 + (model.numFaces() / 6.) + " faces, "
@@ -196,7 +223,9 @@ public class ObjImporter implements Importer {
             callback.onProgress(1.0, "加载完成,构建网格中...");
         }
 
-        model.loadComplete();
+        if (createLegacyMeshViews) {
+            model.loadComplete();
+        }
 
         return model;
     }
@@ -235,6 +264,7 @@ public class ObjImporter implements Importer {
          * 上述代码会调用 objModel 的 parseVertex 方法,解析顶点数据.
          */
         private static final Map<String, BiConsumer<String, ObjModel>> PARSERS = Map.of(
+                "o ", (l, m) -> m.parseObjectName(l),
                 "g", (l, m) -> m.parseGroupName(l),       // 解析组名称
                 "v ", (l, m) -> m.parseVertex(l),             // 解析顶点坐标
                 "vt ", (l, m) -> m.parseVertexTexture(l),     // 解析纹理坐标
@@ -264,6 +294,8 @@ public class ObjImporter implements Importer {
 
         // specific to single obj model
         private final Map<String, TriangleMesh> meshes = new HashMap<>();
+
+        private final Map<String, MeshMetadata> metadataByMeshName = new HashMap<>();
 
         private final ObservableIntegerArray faces = FXCollections.observableIntegerArray();
 
@@ -295,6 +327,22 @@ public class ObjImporter implements Importer {
 
         List<String> meshNames = new ArrayList<>();
 
+        private String currentObjectName = "default";
+
+        private String currentGroupName = "default";
+
+        private String currentMaterialName = "default";
+
+        private int vertexDeclarations;
+
+        private int faceDeclarations;
+
+        private int objectDeclarations;
+
+        private int groupDeclarations;
+
+        private int materialDeclarations;
+
         ObjModel(URL url, float scale, boolean flatXZ, boolean debug) {
             this.url = url;
             this.scale = scale;
@@ -309,6 +357,7 @@ public class ObjImporter implements Importer {
         }
 
         private void parseLine(String line) {
+            countDeclaration(line);
             for (Entry<String, BiConsumer<String, ObjModel>> parser : PARSERS.entrySet()) {
                 String identifier = parser.getKey();
                 if (line.startsWith(identifier)) {
@@ -317,6 +366,21 @@ public class ObjImporter implements Importer {
                 }
             }
             log("line skipped: " + line);
+        }
+
+        // Counts source declarations separately from generated triangle faces.
+        private void countDeclaration(String line) {
+            if (line.startsWith("v ")) {
+                vertexDeclarations++;
+            } else if (line.startsWith("f ")) {
+                faceDeclarations++;
+            } else if (line.startsWith("o ")) {
+                objectDeclarations++;
+            } else if (line.startsWith("g")) {
+                groupDeclarations++;
+            } else if (line.startsWith("usemtl ")) {
+                materialDeclarations++;
+            }
         }
 
         int numFaces() {
@@ -346,6 +410,40 @@ public class ObjImporter implements Importer {
 
         private void loadComplete() {
             meshNames.forEach(meshName -> addMeshView(meshName, buildMeshView(meshName)));
+        }
+
+        // Builds the immutable document from the parser's generated triangle meshes.
+        private void createDocument(URL sourceUrl, ModelPreflight preflight, long fileSizeBytes) {
+            List<ModelMesh> documentMeshes = new ArrayList<>();
+            for (String meshName : meshNames) {
+                MeshMetadata metadata = metadataByMeshName.get(meshName);
+                TriangleMesh mesh = meshes.get(meshName);
+                Material material = getMaterial(meshNamesToMaterialNames.get(meshName));
+                if (metadata == null || mesh == null || material == null) {
+                    throw new IllegalStateException("OBJ mesh document data is incomplete: " + meshName);
+                }
+                documentMeshes.add(new ModelMesh(meshName, metadata.objectName(), metadata.groupName(),
+                        metadata.materialName(), mesh, material, true));
+            }
+
+            ModelPreflight documentPreflight = preflight != null ? preflight : new ModelPreflight(fileSizeBytes,
+                    vertexDeclarations, faceDeclarations, objectDeclarations, groupDeclarations, materialDeclarations,
+                    ModelPreflight.determineCapability(fileSizeBytes, faceDeclarations));
+            setDocument(new ModelDocument(Objects.requireNonNull(sourceUrl, "Source URL cannot be null"),
+                    documentPreflight, documentMeshes));
+        }
+
+        // Returns the parsed document without exposing it through the legacy Model3D API.
+        private ModelDocument getParsedDocument() throws IOException {
+            return requireDocument();
+        }
+
+        // Provides the required metadata default for blank OBJ declarations.
+        private static String declarationName(String value) {
+            return value == null || value.isBlank() ? "default" : value;
+        }
+
+        private record MeshMetadata(String objectName, String groupName, String materialName) {
         }
 
         void addMesh(String key) {
@@ -429,6 +527,7 @@ public class ObjImporter implements Importer {
             meshNames.add(key);
 
             meshNamesToMaterialNames.put(key, materialData.name());
+            metadataByMeshName.put(key, new MeshMetadata(currentObjectName, currentGroupName, currentMaterialName));
             addMaterial(materialData.name(), materialData.material());
 
             log("Added mesh '" + key + "' of " + mesh.getPoints().size() / mesh.getPointElementSize() + " vertices, "
@@ -445,8 +544,15 @@ public class ObjImporter implements Importer {
 
         private void parseGroupName(String value) {
             addMesh(key);
-            key = value.isEmpty() ? "default" : value;
+            currentGroupName = declarationName(value);
+            key = currentGroupName;
             log("key = " + key);
+        }
+
+        // Ends the previous mesh before applying the next OBJ object declaration.
+        private void parseObjectName(String value) {
+            addMesh(key);
+            currentObjectName = declarationName(value);
         }
 
         /**
@@ -639,6 +745,7 @@ public class ObjImporter implements Importer {
         private void parseUseMaterial(String value) {
             // 添加当前网格的 key
             addMesh(key);
+            currentMaterialName = declarationName(value);
 
             // 设置新的材质用于下一个网格
             boolean materialFound = false;

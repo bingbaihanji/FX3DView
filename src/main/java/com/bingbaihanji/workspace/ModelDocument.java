@@ -1,6 +1,8 @@
 package com.bingbaihanji.workspace;
 
-import java.io.File;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -12,28 +14,68 @@ import java.util.Optional;
 import java.util.function.Function;
 
 /**
- * 单个导入源文件生成的结构不可变文档负载.
- * 网格中持有的 JavaFX 渲染资源可共享且可能发生渲染层面的变化.
+ * Immutable structural metadata for a loaded model.
  */
 public final class ModelDocument {
 
+    private final URL sourceUrl;
+
+    private final URI sourceUri;
+
     private final Path sourcePath;
+
     private final ModelPreflight preflight;
+
     private final List<ModelMesh> meshes;
+
     private final Map<String, ModelMesh> meshesById;
+
     private final Map<String, List<ModelMesh>> meshesByObjectName;
+
     private final Map<String, List<ModelMesh>> meshesByGroupName;
+
     private final Map<String, List<ModelMesh>> meshesByMaterialName;
 
     /**
-     * 从有序网格负载创建文档.
+     * Creates a document for a local file source.
      *
-     * @param sourcePath 导入源路径
-     * @param preflight 导入前收集的源文件摘要
-     * @param meshes 有序导入的网格负载
+     * @param sourcePath local source path
+     * @param preflight source preflight data
+     * @param meshes parsed mesh metadata
      */
     public ModelDocument(Path sourcePath, ModelPreflight preflight, List<ModelMesh> meshes) {
-        this.sourcePath = Objects.requireNonNull(sourcePath, "Source path cannot be null").toAbsolutePath().normalize();
+        this(null, Objects.requireNonNull(sourcePath, "Source path cannot be null").toAbsolutePath().normalize().toUri(),
+                sourcePath, preflight, meshes);
+    }
+
+    /**
+     * Creates a document for a URI source.
+     *
+     * @param sourceUri source URI
+     * @param preflight source preflight data
+     * @param meshes parsed mesh metadata
+     */
+    public ModelDocument(URI sourceUri, ModelPreflight preflight, List<ModelMesh> meshes) {
+        this(null, Objects.requireNonNull(sourceUri, "Source URI cannot be null"), toLocalPath(sourceUri), preflight,
+                meshes);
+    }
+
+    /**
+     * Creates a document for any URL accepted by the legacy importer.
+     *
+     * @param sourceUrl source URL
+     * @param preflight source preflight data
+     * @param meshes parsed mesh metadata
+     */
+    public ModelDocument(URL sourceUrl, ModelPreflight preflight, List<ModelMesh> meshes) {
+        this(Objects.requireNonNull(sourceUrl, "Source URL cannot be null"), toUri(sourceUrl), null, preflight, meshes);
+    }
+
+    private ModelDocument(URL sourceUrl, URI sourceUri, Path sourcePath, ModelPreflight preflight,
+                          List<ModelMesh> meshes) {
+        this.sourceUrl = sourceUrl;
+        this.sourceUri = sourceUri == null ? null : sourceUri.normalize();
+        this.sourcePath = sourcePath == null ? toLocalPath(this.sourceUri) : sourcePath.toAbsolutePath().normalize();
         this.preflight = Objects.requireNonNull(preflight, "Preflight cannot be null");
         this.meshes = List.copyOf(Objects.requireNonNull(meshes, "Meshes cannot be null"));
         this.meshesById = indexById(this.meshes);
@@ -43,88 +85,79 @@ public final class ModelDocument {
     }
 
     /**
-     * 返回导入源路径.
+     * Returns the original URL when the model was loaded through a URL.
      *
-     * @return 规范化的源路径
+     * @return original source URL
      */
-    public Path getSourcePath() {
-        return sourcePath;
+    public Optional<URL> getSourceUrl() {
+        return Optional.ofNullable(sourceUrl);
     }
 
     /**
-     * 返回导入源文件.
+     * Returns a URI only when the source URL has valid URI syntax.
      *
-     * @return 源文件
+     * @return source URI when available
      */
-    public File getSourceFile() {
-        return sourcePath.toFile();
+    public Optional<URI> getSourceUri() {
+        return Optional.ofNullable(sourceUri);
     }
 
     /**
-     * 返回源文件预检数据.
+     * Returns the local path for file-backed sources.
      *
-     * @return 预检数据
+     * @return local source path when available
      */
+    public Optional<Path> getSourcePath() {
+        return Optional.ofNullable(sourcePath);
+    }
+
     public ModelPreflight getPreflight() {
         return preflight;
     }
 
-    /**
-     * 按解析顺序返回导入的网格负载.
-     *
-     * @return 不可修改的有序网格列表
-     */
     public List<ModelMesh> getMeshes() {
         return meshes;
     }
 
-    /**
-     * 返回按稳定标识索引的网格负载.
-     *
-     * @return 不可修改的网格标识映射
-     */
     public Map<String, ModelMesh> getMeshesById() {
         return meshesById;
     }
 
-    /**
-     * 按稳定标识查找网格.
-     *
-     * @param meshId 稳定网格标识
-     * @return 存在时返回匹配网格
-     */
     public Optional<ModelMesh> findMesh(String meshId) {
         return Optional.ofNullable(meshesById.get(Objects.requireNonNull(meshId, "Mesh id cannot be null")));
     }
 
-    /**
-     * 返回按 OBJ 对象名称分组的网格负载.
-     *
-     * @return 不可修改的对象名称映射
-     */
     public Map<String, List<ModelMesh>> getMeshesByObjectName() {
         return meshesByObjectName;
     }
 
-    /**
-     * 返回按 OBJ 组名称分组的网格负载.
-     *
-     * @return 不可修改的组名称映射
-     */
     public Map<String, List<ModelMesh>> getMeshesByGroupName() {
         return meshesByGroupName;
     }
 
-    /**
-     * 返回按 OBJ 材质名称分组的网格负载.
-     *
-     * @return 不可修改的材质名称映射
-     */
     public Map<String, List<ModelMesh>> getMeshesByMaterialName() {
         return meshesByMaterialName;
     }
 
-    // 创建稳定标识索引并拒绝歧义文档.
+    private static URI toUri(URL sourceUrl) {
+        try {
+            return sourceUrl.toURI();
+        } catch (URISyntaxException ex) {
+            return null;
+        }
+    }
+
+    private static Path toLocalPath(URI sourceUri) {
+        if (sourceUri == null || !"file".equalsIgnoreCase(sourceUri.getScheme())) {
+            return null;
+        }
+        try {
+            return Path.of(sourceUri);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
     private static Map<String, ModelMesh> indexById(List<ModelMesh> meshes) {
         Map<String, ModelMesh> byId = new LinkedHashMap<>();
         for (ModelMesh mesh : meshes) {
@@ -136,9 +169,8 @@ public final class ModelDocument {
         return Collections.unmodifiableMap(byId);
     }
 
-    // 创建文档树索引且保持解析顺序.
     private static Map<String, List<ModelMesh>> indexByName(List<ModelMesh> meshes,
-                                                             Function<ModelMesh, String> keyMapper) {
+                                                              Function<ModelMesh, String> keyMapper) {
         Map<String, List<ModelMesh>> grouped = new LinkedHashMap<>();
         for (ModelMesh mesh : meshes) {
             grouped.computeIfAbsent(keyMapper.apply(mesh), ignored -> new ArrayList<>()).add(mesh);

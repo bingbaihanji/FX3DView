@@ -82,7 +82,7 @@ public final class ModelMesh {
      *
      * @return 三角网格
      */
-    public TriangleMesh getMesh() {
+    TriangleMesh getMesh() {
         return mesh;
     }
 
@@ -91,7 +91,7 @@ public final class ModelMesh {
      *
      * @return 材质
      */
-    public Material getMaterial() {
+    Material getMaterial() {
         return material;
     }
 
