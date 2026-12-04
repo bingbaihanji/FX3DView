@@ -1,0 +1,71 @@
+/* ModelWorkspacePanel 作用域主题：looked-up 颜色会向下传递给按钮、页签、树、列表等控件。 */
+.workspace-panel {
+    -fx-background-color: -fx-background;
+}
+
+.workspace-panel.theme-dark {
+    -fx-base: #3c3f41;
+    -fx-background: #2b2b2b;
+    -fx-control-inner-background: #333638;
+    -fx-control-inner-background-alt: derive(-fx-control-inner-background, 4%);
+    -fx-text-background-color: #e0e0e0;
+    -fx-accent: #4a90d9;
+    -fx-focus-color: #4a90d9;
+    -fx-faint-focus-color: #4a90d922;
+    -fx-selection-bar: #4a90d9;
+    -fx-selection-bar-non-focused: #5a5e61;
+}
+
+.workspace-panel.theme-light {
+    -fx-base: #ececec;
+    -fx-background: #e0e0e0;
+    -fx-control-inner-background: #ffffff;
+    -fx-control-inner-background-alt: derive(-fx-control-inner-background, -2%);
+    -fx-text-background-color: #1a1a1a;
+    -fx-accent: #3a7bd5;
+    -fx-focus-color: #3a7bd5;
+    -fx-faint-focus-color: #3a7bd522;
+    -fx-selection-bar: #3a7bd5;
+    -fx-selection-bar-non-focused: #b8c9dd;
+}
+
+.workspace-panel .label,
+.workspace-panel .check-box,
+.workspace-panel .radio-button,
+.workspace-panel .tab-label {
+    -fx-text-fill: -fx-text-background-color;
+}
+
+.workspace-panel .tree-view,
+.workspace-panel .list-view {
+    -fx-background-color: -fx-control-inner-background;
+}
+
+.workspace-panel .tree-cell,
+.workspace-panel .list-cell {
+    -fx-text-fill: -fx-text-background-color;
+}
+
+.workspace-panel .tab-pane {
+    -fx-background-color: -fx-background;
+}
+
+.workspace-panel .tab-pane > .tab-header-area > .tab-header-background {
+    -fx-background-color: -fx-background;
+}
+
+.workspace-panel .tab-pane > .tab-header-area > .headers-region > .tab {
+    -fx-background-color: -fx-base;
+}
+
+.workspace-panel .tab-pane > .tab-header-area > .headers-region > .tab:selected {
+    -fx-background-color: -fx-control-inner-background;
+}
+
+.workspace-panel .button {
+    -fx-text-fill: -fx-text-background-color;
+}
+
+.workspace-panel .combo-box-base {
+    -fx-background-color: -fx-base;
+}

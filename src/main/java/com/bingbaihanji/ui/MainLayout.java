@@ -151,9 +151,10 @@ public class MainLayout {
         rootPane.setCenter(centerPane);
         rootPane.setTop(menuBar);
         rootPane.setBottom(statusBar);
-        rootPane.setRight(modelWorkspacePanel);
-        modelWorkspacePanel.setVisible(true);
-        modelWorkspacePanel.setManaged(true);
+        rootPane.setLeft(modelWorkspacePanel);
+        // 无模型时不占用屏幕宽度，导入成功后由工作台自己显示
+        modelWorkspacePanel.setVisible(false);
+        modelWorkspacePanel.setManaged(false);
     }
 
     /**
@@ -228,9 +229,9 @@ public class MainLayout {
         if (!isMultiViewport && beforeMultiViewportEnter != null) {
             beforeMultiViewportEnter.run();
         }
-        // 拾取高亮属于当前视口的克隆节点，切换模式前必须还原
+        // 拾取高亮属于当前视口的克隆节点，切换模式前只需还原视觉，保留工作区选择
         if (pickingController != null) {
-            pickingController.restorePickedMesh();
+            pickingController.restorePickedVisuals();
         }
 
         isMultiViewport = !isMultiViewport;
@@ -252,15 +253,18 @@ public class MainLayout {
                         mouseInteraction,
                         presentation
                 );
+                multiViewportLayout.setOriginalMeshes(modelWorkspacePanel.getOriginalMeshes());
                 multiViewportLayout.populateFromModel();
                 multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
                 multiViewportLayout.bindToPane(centerPane);
             } else {
                 // 已有布局:将相机层级移回视口 0 并重新挂载相机引用
                 multiViewportLayout.reattachCameraToViewport0();
+                multiViewportLayout.setOriginalMeshes(modelWorkspacePanel.getOriginalMeshes());
                 multiViewportLayout.populateFromModel();
                 multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
             }
+            multiViewportLayout.applyClippedMeshes(modelWorkspacePanel.getClippedMeshes());
             centerPane.getChildren().clear();
             centerPane.getChildren().add(multiViewportLayout);
             fitMultiViewportIfNeeded(sceneManager.getMoleculeGroup().getBoundsInParent());
@@ -344,8 +348,10 @@ public class MainLayout {
         if (!isMultiViewport || multiViewportLayout == null) {
             return;
         }
+        multiViewportLayout.setOriginalMeshes(modelWorkspacePanel.getOriginalMeshes());
         multiViewportLayout.populateFromModel();
         multiViewportLayout.applyWorkspaceVisibility(modelWorkspace);
+        multiViewportLayout.applyClippedMeshes(modelWorkspacePanel.getClippedMeshes());
         fitMultiViewportIfNeeded(bounds);
     }
 

@@ -1,5 +1,6 @@
 package com.bingbaihanji.workspace;
 
+import com.bingbaihanji.clip.ClipAxis;
 import com.bingbaihanji.clip.ClipMeshBuilder;
 import com.bingbaihanji.clip.ClipPlaneState;
 import javafx.scene.Group;
@@ -10,6 +11,7 @@ import javafx.scene.shape.TriangleMesh;
 import javafx.scene.transform.Rotate;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -62,11 +64,14 @@ public final class SceneModelAdapter {
 
         private final Map<String, TriangleMesh> clippedMeshesByMeshId = new LinkedHashMap<>();
 
+        private final Map<ClipAxis, double[]> planeBoundsByAxis = new EnumMap<>(ClipAxis.class);
+
         private AdaptedScene(Group root, Map<String, Node> nodesByMeshId,
                              Map<String, TriangleMesh> originalMeshesByMeshId) {
             this.root = Objects.requireNonNull(root, "Root cannot be null");
             this.nodesByMeshId = Collections.unmodifiableMap(new LinkedHashMap<>(nodesByMeshId));
             this.originalMeshesByMeshId = Collections.unmodifiableMap(new LinkedHashMap<>(originalMeshesByMeshId));
+            cacheAxisBounds(this.originalMeshesByMeshId);
         }
 
         /**
@@ -106,7 +111,9 @@ public final class SceneModelAdapter {
         public void applyClip(ClipPlaneState state, ClipMeshBuilder builder) {
             Objects.requireNonNull(state, "Clip state cannot be null");
             Objects.requireNonNull(builder, "Clip mesh builder cannot be null");
-            double plane = state.enabled() ? planeCoordinate(originalMeshesByMeshId, state) : 0.0;
+            // 关闭剖切时必须清空派生缓存，否则旧剖切网格会继续被同步到多视口。
+            clippedMeshesByMeshId.clear();
+            double plane = state.enabled() ? planeCoordinate(state) : 0.0;
             originalMeshesByMeshId.forEach((meshId, original) -> findNodeByMeshId(meshId).ifPresent(node -> {
                 if (node instanceof MeshView meshView) {
                     if (state.enabled()) {
@@ -120,22 +127,34 @@ public final class SceneModelAdapter {
             }));
         }
 
-        private double planeCoordinate(Map<String, TriangleMesh> meshes, ClipPlaneState state) {
-            float min = Float.POSITIVE_INFINITY;
-            float max = Float.NEGATIVE_INFINITY;
-            for (TriangleMesh mesh : meshes.values()) {
-                float[] points = new float[mesh.getPoints().size()];
-                mesh.getPoints().toArray(points);
-                for (int i = 0; i + 2 < points.length; i += 3) {
-                    float coordinate = state.axis().coordinate(points[i], points[i + 1], points[i + 2]);
-                    min = Math.min(min, coordinate);
-                    max = Math.max(max, coordinate);
+        // 文档安装时按三个轴缓存包围范围，滑块预览时无需重复扫描全部顶点。
+        private void cacheAxisBounds(Map<String, TriangleMesh> meshes) {
+            for (ClipAxis axis : ClipAxis.values()) {
+                double min = Double.POSITIVE_INFINITY;
+                double max = Double.NEGATIVE_INFINITY;
+                for (TriangleMesh mesh : meshes.values()) {
+                    float[] points = new float[mesh.getPoints().size()];
+                    mesh.getPoints().toArray(points);
+                    for (int i = 0; i + 2 < points.length; i += 3) {
+                        double coordinate = axis.coordinate(points[i], points[i + 1], points[i + 2]);
+                        min = Math.min(min, coordinate);
+                        max = Math.max(max, coordinate);
+                    }
                 }
+                if (!Double.isFinite(min) || !Double.isFinite(max)) {
+                    min = 0.0;
+                    max = 0.0;
+                }
+                planeBoundsByAxis.put(axis, new double[]{min, max});
             }
-            if (!Float.isFinite(min) || !Float.isFinite(max)) {
+        }
+
+        private double planeCoordinate(ClipPlaneState state) {
+            double[] range = planeBoundsByAxis.get(state.axis());
+            if (range == null) {
                 return 0.0;
             }
-            return min + (max - min) * state.normalizedPosition();
+            return range[0] + (range[1] - range[0]) * state.normalizedPosition();
         }
 
         /**

@@ -73,6 +73,12 @@ public final class MeasurementController {
         }
 
         Node node = pickResult.getIntersectedNode();
+        // 只接受文档模型网格；测量 overlay、坐标轴等辅助节点不产生测量记录。
+        if (!(node instanceof MeshView) || !(node.getUserData() instanceof String)) {
+            statusMessage = "请点击模型表面";
+            notifyChanged();
+            return true;
+        }
         if (activeTool == MeasurementTool.TRIANGLE_AREA) {
             MeasurementRecord area = triangleAreaRecord(pickResult, node);
             if (area == null) {

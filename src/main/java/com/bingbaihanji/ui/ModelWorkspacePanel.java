@@ -26,14 +26,12 @@ import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.TreeCell;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeView;
-import javafx.scene.layout.Background;
-import javafx.scene.layout.BackgroundFill;
+import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -43,6 +41,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * 模型工作区面板, 显示文档层级和导入性能摘要.
@@ -102,10 +101,17 @@ public final class ModelWorkspacePanel extends BorderPane {
 
     private Runnable onClipApplied;
 
+    private Consumer<List<String>> onMeshesActivated;
+
+    private Runnable onSelectionChanged;
+
     private boolean updatingClipControls;
 
     /** 创建固定宽度的模型工作区面板. */
     public ModelWorkspacePanel() {
+        getStyleClass().add("workspace-panel");
+        getStylesheets().add(Objects.requireNonNull(
+                getClass().getResource("/css/workspace-theme.css")).toExternalForm());
         setPrefWidth(PANEL_WIDTH);
         setMinWidth(PANEL_WIDTH);
         setMaxWidth(PANEL_WIDTH);
@@ -128,6 +134,8 @@ public final class ModelWorkspacePanel extends BorderPane {
      * @param scene 主视口中的渲染场景
      */
     public void showDocument(ModelWorkspace workspace, SceneModelAdapter.AdaptedScene scene) {
+        setVisible(true);
+        setManaged(true);
         this.workspace = Objects.requireNonNull(workspace, "Workspace cannot be null");
         this.scene = scene;
         workspace.getDocument().ifPresentOrElse(this::populateDocument, this::clearDocument);
@@ -152,6 +160,8 @@ public final class ModelWorkspacePanel extends BorderPane {
         modelTree.setRoot(null);
         setPerformanceValues(null);
         updateActionState();
+        setVisible(false);
+        setManaged(false);
     }
 
     /**
@@ -199,6 +209,24 @@ public final class ModelWorkspacePanel extends BorderPane {
         this.onClipApplied = callback;
     }
 
+    /**
+     * 设置模型树双击激活回调。
+     *
+     * @param callback 接收双击节点下所有网格的稳定标识
+     */
+    public void setOnMeshesActivated(Consumer<List<String>> callback) {
+        this.onMeshesActivated = callback;
+    }
+
+    /**
+     * 设置模型树选择变化回调（用于清除上一轮视觉高亮）。
+     *
+     * @param callback 选择变化后的回调
+     */
+    public void setOnSelectionChanged(Runnable callback) {
+        this.onSelectionChanged = callback;
+    }
+
     /** Returns the current primary-viewport clipping state. */
     public ClipPlaneState getClipState() {
         return clipController.getState();
@@ -219,17 +247,22 @@ public final class ModelWorkspacePanel extends BorderPane {
     }
 
     /**
+     * 返回当前主场景使用的原始三角网格映射.
+     *
+     * @return 稳定网格标识到原始 TriangleMesh 的映射
+     */
+    public Map<String, TriangleMesh> getOriginalMeshes() {
+        return scene == null ? Map.of() : scene.getOriginalMeshesByMeshId();
+    }
+
+    /**
      * 应用工作区面板颜色主题.
      *
      * @param dark 是否使用深色主题
      */
     public void applyTheme(boolean dark) {
-        String background = dark ? "#2b2b2b" : "#f0f0f0";
-        String text = dark ? "#e0e0e0" : "#1a1a1a";
-        setBackground(new Background(new BackgroundFill(Color.web(background), null, null)));
-        modelTree.setStyle("-fx-control-inner-background: " + background + "; -fx-text-fill: " + text + ";");
-        performanceValues.values().forEach(label -> label.setTextFill(Color.web(text)));
-        measurementStatus.setTextFill(Color.web(text));
+        getStyleClass().removeAll("theme-dark", "theme-light");
+        getStyleClass().add(dark ? "theme-dark" : "theme-light");
     }
 
     // 创建模型, 占位和性能标签页.
@@ -265,14 +298,6 @@ public final class ModelWorkspacePanel extends BorderPane {
         return content;
     }
 
-    // 创建后续工具使用的明确不可用容器.
-    private VBox createUnavailableContent() {
-        VBox content = new VBox();
-        content.setPadding(new Insets(12.0));
-        content.getChildren().add(new Label("暂不可用"));
-        return content;
-    }
-
     private VBox createMeasureContent() {
         VBox content = new VBox(8.0);
         content.setPadding(new Insets(10.0));
@@ -294,7 +319,7 @@ public final class ModelWorkspacePanel extends BorderPane {
                 } else if (record.tool() == MeasurementTool.COORDINATE) {
                     setText(record.label());
                 } else if (record.tool() == MeasurementTool.ANGLE) {
-                    setText(record.label() + ": " + String.format("%.3f deg", record.value()));
+                    setText(record.label() + ": " + String.format("%.3f°", record.value()));
                 } else {
                     setText(record.label() + ": " + String.format("%.3f", record.value()));
                 }
@@ -438,14 +463,36 @@ public final class ModelWorkspacePanel extends BorderPane {
         modelTree.getSelectionModel().selectedItemProperty().addListener((observable, previous, selected) -> {
             if (!updatingTreeSelection) {
                 selectTreeItem(selected);
+                if (onSelectionChanged != null) {
+                    onSelectionChanged.run();
+                }
             }
         });
-        modelTree.setCellFactory(tree -> new TreeCell<>() {
-            @Override
-            protected void updateItem(WorkspaceEntry entry, boolean empty) {
-                super.updateItem(entry, empty);
-                setText(empty || entry == null ? null : entry.label());
-            }
+        modelTree.setCellFactory(tree -> {
+            TreeCell<WorkspaceEntry> cell = new TreeCell<>() {
+                @Override
+                protected void updateItem(WorkspaceEntry entry, boolean empty) {
+                    super.updateItem(entry, empty);
+                    setText(empty || entry == null ? null : entry.label());
+                }
+            };
+            cell.setOnMouseClicked(event -> {
+                if (event.getButton() == MouseButton.PRIMARY
+                        && event.getClickCount() == 2
+                        && !cell.isEmpty()) {
+                    TreeItem<WorkspaceEntry> item = cell.getTreeItem();
+                    if (item != null) {
+                        modelTree.getSelectionModel().select(item);
+                        List<String> meshIds = new ArrayList<>();
+                        collectMeshIds(item, meshIds);
+                        if (!meshIds.isEmpty() && onMeshesActivated != null) {
+                            onMeshesActivated.accept(List.copyOf(meshIds));
+                        }
+                        event.consume();
+                    }
+                }
+            });
+            return cell;
         });
     }
 

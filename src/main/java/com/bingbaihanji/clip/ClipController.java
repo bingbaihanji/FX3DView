@@ -90,8 +90,9 @@ public final class ClipController {
         extremeConfirmed = confirmed;
         if (!confirmed && isExtremeModel()) {
             state = new ClipPlaneState(false, state.axis(), state.normalizedPosition(), state.reversed());
-            applyState(true);
         }
+        // 取消确认时也必须应用一次关闭状态，否则画面会停留在旧剖切网格上。
+        applyState(true);
     }
 
     public void setEnabled(boolean enabled) {
@@ -135,7 +136,11 @@ public final class ClipController {
     }
 
     private void applyState(boolean finalApply) {
-        if (scene == null || !isControlsAllowed()) {
+        if (scene == null) {
+            return;
+        }
+        // 关闭/重置状态始终恢复原网格；只有“启用且未确认”时才拒绝。
+        if (state.enabled() && !isControlsAllowed()) {
             return;
         }
         scene.applyClip(state, meshBuilder);

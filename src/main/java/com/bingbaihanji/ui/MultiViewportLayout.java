@@ -27,11 +27,13 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.RowConstraints;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.Mesh;
 import javafx.scene.shape.MeshView;
 import javafx.scene.shape.TriangleMesh;
 import javafx.scene.transform.Rotate;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -119,6 +121,11 @@ public class MultiViewportLayout extends GridPane {
      * 当前已注册到共享展示状态的克隆根节点
      */
     private final List<Group> registeredModelRoots = new ArrayList<>();
+
+    /**
+     * 文档原始网格映射，避免从已被剖切的主视口网格克隆。
+     */
+    private Map<String, TriangleMesh> originalMeshesByMeshId = Map.of();
 
     /**
      * 每个视口的迷你坐标轴指示器(右下角 RGB 三色轴)
@@ -480,6 +487,15 @@ public class MultiViewportLayout extends GridPane {
     }
 
     /**
+     * 设置文档原始网格映射；必须在 populateFromModel() 前调用。
+     *
+     * @param originalMeshes 稳定网格标识到原始 TriangleMesh 的映射
+     */
+    public void setOriginalMeshes(Map<String, TriangleMesh> originalMeshes) {
+        this.originalMeshesByMeshId = originalMeshes == null ? Map.of() : Map.copyOf(originalMeshes);
+    }
+
+    /**
      * 将工作区可见性应用到当前所有多视口克隆.
      *
      * @param workspace 当前模型工作区
@@ -489,6 +505,37 @@ public class MultiViewportLayout extends GridPane {
         Map<String, Boolean> visibilityByMeshId = workspace.getVisibilityByMeshId();
         for (Group root : registeredModelRoots) {
             applyWorkspaceVisibility(root, visibilityByMeshId);
+        }
+    }
+
+    /**
+     * 在工作台网格 ID 集合对应的所有多视口克隆中查找 MeshView.
+     *
+     * @param meshIds 稳定网格标识集合
+     * @return 当前所有克隆视口中匹配的网格节点
+     */
+    public List<MeshView> findMeshViews(Collection<String> meshIds) {
+        List<MeshView> meshes = new ArrayList<>();
+        if (meshIds == null || meshIds.isEmpty()) {
+            return meshes;
+        }
+        for (Group root : registeredModelRoots) {
+            collectMeshViews(root, meshIds, meshes);
+        }
+        return meshes;
+    }
+
+    private void collectMeshViews(Node node, Collection<String> meshIds, List<MeshView> meshes) {
+        if (node instanceof MeshView meshView
+                && meshView.getUserData() instanceof String meshId
+                && meshIds.contains(meshId)) {
+            meshes.add(meshView);
+            return;
+        }
+        if (node instanceof Group group) {
+            for (Node child : group.getChildren()) {
+                collectMeshViews(child, meshIds, meshes);
+            }
         }
     }
 
@@ -539,6 +586,17 @@ public class MultiViewportLayout extends GridPane {
         return null;
     }
 
+    // 克隆优先使用文档保存的原始网格，避免把主视口剖切派生网格当成原始网格.
+    private Mesh meshGeometryFor(MeshView mesh) {
+        if (mesh.getUserData() instanceof String meshId) {
+            TriangleMesh original = originalMeshesByMeshId.get(meshId);
+            if (original != null) {
+                return original;
+            }
+        }
+        return mesh.getMesh();
+    }
+
     /**
      * 构建共享模型子树:
      * 从 moleculeGroup 克隆完整的节点树,跳过 "normalLines"(法线可视化).
@@ -564,7 +622,7 @@ public class MultiViewportLayout extends GridPane {
                 result.getChildren().add(cloneNodeHierarchy(groupChild));
             } else if (child instanceof MeshView mesh) {
                 // 直接挂载的 MeshView(异常情况,但也处理)
-                MeshView copy = new MeshView(mesh.getMesh());
+                MeshView copy = new MeshView(meshGeometryFor(mesh));
                 copy.setId(mesh.getId());
                 copy.setUserData(mesh.getUserData());
                 copy.setMaterial(presentation.originalMaterialOf(mesh));
@@ -602,7 +660,7 @@ public class MultiViewportLayout extends GridPane {
                 if (ModelPresentation.OVERLAY_ID.equals(mesh.getId())) {
                     continue;
                 }
-                MeshView copy = new MeshView(mesh.getMesh());
+                MeshView copy = new MeshView(meshGeometryFor(mesh));
                 copy.setId(mesh.getId());
                 copy.setUserData(mesh.getUserData());
                 copy.setMaterial(presentation.originalMaterialOf(mesh));

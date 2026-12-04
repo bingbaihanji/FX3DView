@@ -34,10 +34,12 @@ import javafx.scene.input.KeyCode;
 import javafx.geometry.Bounds;
 import javafx.scene.image.Image;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.MeshView;
 import javafx.stage.Stage;
 import lombok.extern.slf4j.Slf4j;
 
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -96,6 +98,8 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.sceneManager = new Scene3DManager();
         c.measurementOverlay = new MeasurementOverlay();
         c.measurementOverlay.attachTo(c.sceneManager.getRoot());
+        c.measurementOverlay.setModelRoot(c.sceneManager.getMoleculeGroup());
+        c.measurementOverlay.applyTheme(true);
         c.measurementController = new MeasurementController();
         c.measurementController.setWorldTransform(c.sceneManager.getRoot()::sceneToLocal);
         c.measurementController.setOnChanged(controller ->
@@ -135,8 +139,8 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
     private void createInteractions() {
         c.pickingController = new PickingController();
         c.pickingController.setOnPickedMeshChanged(this::syncPickedMeshSelection);
-        // 展示状态变化前先还原拾取高亮，避免临时材质覆盖着色模式
-        c.presentation.setBeforeApply(c.pickingController::restorePickedMesh);
+        // 展示状态变化前只还原高亮视觉，保留模型树选择
+        c.presentation.setBeforeApply(c.pickingController::restorePickedVisuals);
         c.mouseInteraction = new MouseInteraction(c.cameraSystem, c.viewingAxes, c.pickingController);
         c.mouseInteraction.setMeasurementController(c.measurementController);
         c.keyboardInteraction = new KeyboardInteraction(
@@ -170,7 +174,9 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         c.modelWorkspacePanel.setOnVisibilityChanged(c.mainLayout::applyWorkspaceVisibility);
         c.modelWorkspacePanel.setOnClipApplied(() ->
                 c.mainLayout.applyClippedMeshes(c.modelWorkspacePanel.getClippedMeshes()));
-        c.menuNode.getModelInfoToggle().setSelected(true);
+        c.modelWorkspacePanel.setOnMeshesActivated(this::highlightWorkspaceMeshes);
+        c.modelWorkspacePanel.setOnSelectionChanged(c.pickingController::restorePickedVisuals);
+        c.menuNode.getModelInfoToggle().setSelected(false);
     }
 
     /**
@@ -215,6 +221,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         }
         c.modelWorkspacePanel.showDocument(c.modelLoadService.getWorkspace(),
                 c.modelLoadService.getCurrentScene().orElse(null));
+        c.menuNode.getModelInfoToggle().setSelected(true);
 
         // 新模型安装后重置展示状态缓存，并按包围盒适配主相机
         c.presentation.resetForNewModel(c.sceneManager.getMoleculeGroup());
@@ -248,6 +255,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         setThemeBackground(primaryStage, c.mainLayout.getSubScene());
         c.statusBar.applyTheme(c.menuNode.isDarkTheme());
         c.modelWorkspacePanel.applyTheme(c.menuNode.isDarkTheme());
+        c.measurementOverlay.applyTheme(c.menuNode.isDarkTheme());
     }
 
     /**
@@ -314,8 +322,7 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
             c.menuNode.getPlotsMode().setDisable(false);
             c.statusBar.updateModelStats();
             c.modelWorkspacePanel.clearDocument();
-            c.modelWorkspacePanel.setVisible(false);
-            c.modelWorkspacePanel.setManaged(false);
+            c.menuNode.getModelInfoToggle().setSelected(false);
             c.presentation.resetForNewModel(c.sceneManager.getMoleculeGroup());
             c.mainLayout.refreshMultiViewportModels(
                     c.sceneManager.getMoleculeGroup().getBoundsInParent());
@@ -350,6 +357,29 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
             c.modelLoadService.getWorkspace().selectMeshes(List.of(meshId));
         }
         c.modelWorkspacePanel.selectMesh(meshId);
+    }
+
+    /**
+     * 双击模型树节点后，在主场景和多视口克隆中高亮其全部网格。
+     */
+    private void highlightWorkspaceMeshes(List<String> meshIds) {
+        if (meshIds == null || meshIds.isEmpty()) {
+            c.pickingController.restorePickedVisuals();
+            return;
+        }
+        List<MeshView> meshes = new ArrayList<>();
+        c.modelLoadService.getCurrentScene().ifPresent(scene -> {
+            for (String meshId : meshIds) {
+                scene.findNodeByMeshId(meshId)
+                        .filter(MeshView.class::isInstance)
+                        .map(MeshView.class::cast)
+                        .ifPresent(meshes::add);
+            }
+        });
+        if (c.mainLayout.isMultiViewport() && c.mainLayout.getMultiViewportLayout() != null) {
+            meshes.addAll(c.mainLayout.getMultiViewportLayout().findMeshViews(meshIds));
+        }
+        c.pickingController.highlightPickedMeshes(meshes);
     }
 
     /**

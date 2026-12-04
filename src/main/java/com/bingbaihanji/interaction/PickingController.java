@@ -7,169 +7,149 @@ import javafx.scene.shape.CullFace;
 import javafx.scene.shape.DrawMode;
 import javafx.scene.shape.MeshView;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
+ * 拾取控制器
+ * <p>
+ * 维护一组被高亮网格及其原始材质、DrawMode、CullFace。
+ * 单网格拾取仍保留“再次点击同一网格取消高亮”的交互；
+ * 工作台双击可以一次高亮一个对象/组/材质下的全部网格。
+ * </p>
  *
  * @author bingbaihanji
- * @date 2026-01-08 19:17:55
- * @description 拾取控制器
  */
 public class PickingController {
 
-    // 当前选中的 Mesh
-    private MeshView pickedMesh;
+    private final List<PickedMesh> pickedMeshes = new ArrayList<>();
 
-    // 记录原始材质(用于还原)
-    private Material pickedOldMaterial;
-
-    // 是否处于网格模式(仅对当前选中 Mesh)
-    private boolean pickedWireframe = false;
-
-    // 记录原始 DrawMode(用于还原)
-    private DrawMode pickedOldDrawMode;
-
-    // 记录原始 CullFace(用于还原)
-    private CullFace pickedOldCullFace;
+    private boolean pickedWireframe;
 
     // 拾取状态变更后接收稳定网格标识的监听器.
     private Consumer<String> onPickedMeshChanged;
 
-
-    // 选中模型高亮(状态型,高对比,不依赖光照)
-
+    /**
+     * 单个网格拾取入口；再次点击同一个网格时取消高亮。
+     */
     public void highlightPickedMesh(MeshView mesh) {
-
-        // === 情况 1:再次点击同一个 Mesh → 还原 ===
-        if (mesh == pickedMesh) {
+        if (mesh == null) {
+            return;
+        }
+        if (pickedMeshes.size() == 1 && pickedMeshes.get(0).meshView() == mesh) {
             clearPickedMesh();
             return;
         }
-
-        // === 情况 2:点了新的 Mesh,先还原旧的 ===
-        restorePickedMesh();
-
-        pickedMesh = mesh;
-        pickedOldMaterial = mesh.getMaterial();
-        pickedOldDrawMode = mesh.getDrawMode();
-        pickedOldCullFace = mesh.getCullFace();
-        pickedWireframe = false;
-
-        // ===== 构建"选中态材质" =====
-        PhongMaterial selectedMat = new PhongMaterial();
-
-        // ① 纯选中色:完全去掉原有贴图与固有色
-        selectedMat.setDiffuseColor(Color.DARKORANGE);
-
-        // ② 极弱反光:只保留"轮廓存在感"
-        selectedMat.setSpecularColor(Color.DARKORANGE.deriveColor(
-                0,      // hue
-                1.0,    // saturation
-                0.6,    // brightness(刻意压暗)
-                1.0     // opacity
-        ));
-
-        // ③ 钝高光,避免"亮斑"
-        selectedMat.setSpecularPower(8);
-        mesh.setMaterial(selectedMat);
-        notifyPickedMeshChanged(mesh);
-    }
-
-
-    // 恢复选中的 Mesh
-    public void restorePickedMesh() {
-
-        if (pickedMesh == null) {
-            notifyPickedMeshChanged(null);
-            return;
-        }
-
-        if (pickedOldMaterial != null) {
-            pickedMesh.setMaterial(pickedOldMaterial);
-        }
-
-        if (pickedOldDrawMode != null) {
-            pickedMesh.setDrawMode(pickedOldDrawMode);
-        }
-
-        // 恢复缩放
-        pickedMesh.setScaleX(1.0);
-        pickedMesh.setScaleY(1.0);
-        pickedMesh.setScaleZ(1.0);
-
-        // 恢复背面剔除到选中前的状态
-        if (pickedOldCullFace != null) {
-            pickedMesh.setCullFace(pickedOldCullFace);
-        }
-
-        pickedMesh = null;
-        pickedOldMaterial = null;
-        pickedOldDrawMode = null;
-        pickedOldCullFace = null;
-        pickedWireframe = false;
-        notifyPickedMeshChanged(null);
-    }
-
-    /** 清除当前拾取的视觉高亮并发布用户取消选择状态. */
-    public void clearPickedMesh() {
-        restorePickedMesh();
-        notifyPickedMeshChanged(null);
+        applyHighlight(List.of(mesh), true);
     }
 
     /**
-     * 设置拾取网格变化监听器.
+     * 工作台双击入口：一次高亮一组网格，不改变树的选择监听状态。
      *
-     * @param listener 接收稳定网格标识, 取消拾取时接收 null
+     * @param meshes 要高亮的网格，null 或空集合表示清除高亮
+     */
+    public void highlightPickedMeshes(Collection<MeshView> meshes) {
+        applyHighlight(meshes == null ? List.of() : meshes, false);
+    }
+
+    private void applyHighlight(Collection<MeshView> meshes, boolean notifySelection) {
+        restorePickedVisuals();
+        PhongMaterial selectedMaterial = createSelectedMaterial();
+        LinkedHashSet<MeshView> uniqueMeshes = new LinkedHashSet<>();
+        for (MeshView mesh : meshes) {
+            if (mesh == null || !uniqueMeshes.add(mesh)) {
+                continue;
+            }
+            pickedMeshes.add(new PickedMesh(mesh, mesh.getMaterial(),
+                    mesh.getDrawMode(), mesh.getCullFace()));
+            mesh.setMaterial(selectedMaterial);
+        }
+        pickedWireframe = false;
+        if (notifySelection) {
+            notifyPickedMeshChanged(pickedMeshes.isEmpty() ? null : pickedMeshes.get(0).meshView());
+        }
+    }
+
+    /**
+     * 只恢复视觉状态，不发布取消选择事件。
+     * <p>
+     * 供 ModelPresentation 在应用着色、显隐、剖切等展示状态前调用，
+     * 避免临时高亮材质被写入原始材质缓存，同时保留工作区树的选择。
+     * </p>
+     */
+    public void restorePickedVisuals() {
+        for (PickedMesh picked : pickedMeshes) {
+            MeshView mesh = picked.meshView();
+            mesh.setMaterial(picked.material());
+            if (picked.drawMode() != null) {
+                mesh.setDrawMode(picked.drawMode());
+            }
+            if (picked.cullFace() != null) {
+                mesh.setCullFace(picked.cullFace());
+            }
+            mesh.setScaleX(1.0);
+            mesh.setScaleY(1.0);
+            mesh.setScaleZ(1.0);
+        }
+        pickedMeshes.clear();
+        pickedWireframe = false;
+    }
+
+    /**
+     * 恢复高亮并发布“取消拾取”状态，供显式取消选择使用。
+     */
+    public void restorePickedMesh() {
+        restorePickedVisuals();
+        notifyPickedMeshChanged(null);
+    }
+
+    /** 清除当前拾取的视觉高亮并发布用户取消选择状态。 */
+    public void clearPickedMesh() {
+        restorePickedMesh();
+    }
+
+    /**
+     * 设置拾取网格变化监听器。
+     *
+     * @param listener 接收稳定网格标识，取消拾取时接收 null
      */
     public void setOnPickedMeshChanged(Consumer<String> listener) {
         this.onPickedMeshChanged = listener;
     }
 
-    // Shift + 左键 → 切换网格状态
+    /**
+     * Shift + 左键：切换当前所有高亮网格的线框状态。
+     */
     public void togglePickedWireframe() {
-
-        if (pickedMesh == null) {
+        if (pickedMeshes.isEmpty()) {
             return;
         }
-
         if (!pickedWireframe) {
-
-            // 进入线框模式
-            pickedMesh.setDrawMode(DrawMode.LINE);
-            pickedMesh.setCullFace(CullFace.NONE);
-
-            // 用纯色材质,避免高光干扰
-            pickedMesh.setMaterial(new PhongMaterial(Color.CYAN));
-
-            // 轻微放大,避免深度冲突
-            pickedMesh.setScaleX(1.001);
-            pickedMesh.setScaleY(1.001);
-            pickedMesh.setScaleZ(1.001);
-
+            PhongMaterial cyan = new PhongMaterial(Color.CYAN);
+            for (PickedMesh picked : pickedMeshes) {
+                MeshView mesh = picked.meshView();
+                mesh.setDrawMode(DrawMode.LINE);
+                mesh.setCullFace(CullFace.NONE);
+                mesh.setMaterial(cyan);
+                mesh.setScaleX(1.001);
+                mesh.setScaleY(1.001);
+                mesh.setScaleZ(1.001);
+            }
             pickedWireframe = true;
-
         } else {
-
-            // 还原实体模式,但保持高亮状态
-            pickedMesh.setDrawMode(pickedOldDrawMode);
-            pickedMesh.setCullFace(pickedOldCullFace != null ? pickedOldCullFace : CullFace.NONE);
-
-            // 恢复高亮材质(橙色),而不是原始材质
-            PhongMaterial selectedMat = new PhongMaterial();
-            selectedMat.setDiffuseColor(Color.DARKORANGE);
-            selectedMat.setSpecularColor(Color.DARKORANGE.deriveColor(
-                    0,      // hue
-                    1.0,    // saturation
-                    0.6,    // brightness
-                    1.0     // opacity
-            ));
-            selectedMat.setSpecularPower(8);
-            pickedMesh.setMaterial(selectedMat);
-
-            pickedMesh.setScaleX(1.0);
-            pickedMesh.setScaleY(1.0);
-            pickedMesh.setScaleZ(1.0);
-
+            PhongMaterial selectedMaterial = createSelectedMaterial();
+            for (PickedMesh picked : pickedMeshes) {
+                MeshView mesh = picked.meshView();
+                mesh.setDrawMode(picked.drawMode() != null ? picked.drawMode() : DrawMode.FILL);
+                mesh.setCullFace(picked.cullFace() != null ? picked.cullFace() : CullFace.NONE);
+                mesh.setMaterial(selectedMaterial);
+                mesh.setScaleX(1.0);
+                mesh.setScaleY(1.0);
+                mesh.setScaleZ(1.0);
+            }
             pickedWireframe = false;
         }
     }
@@ -186,4 +166,15 @@ public class PickingController {
         onPickedMeshChanged.accept(userData instanceof String meshId ? meshId : null);
     }
 
+    private static PhongMaterial createSelectedMaterial() {
+        PhongMaterial material = new PhongMaterial();
+        material.setDiffuseColor(Color.DARKORANGE);
+        material.setSpecularColor(Color.DARKORANGE.deriveColor(0, 1.0, 0.6, 1.0));
+        material.setSpecularPower(8);
+        return material;
+    }
+
+    private record PickedMesh(MeshView meshView, Material material,
+                              DrawMode drawMode, CullFace cullFace) {
+    }
 }
