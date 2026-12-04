@@ -19,7 +19,7 @@ public final class MeasurementController {
     private final ObservableList<MeasurementRecord> records = FXCollections.observableArrayList();
     private final List<Point3D> pendingPoints = new ArrayList<>();
     private MeasurementTool activeTool = MeasurementTool.NONE;
-    private String statusMessage = "Select a measurement tool.";
+    private String statusMessage = "请选择测量工具";
     private Consumer<MeasurementController> onChanged;
     private Function<Point3D, Point3D> worldTransform = point -> point;
 
@@ -33,7 +33,7 @@ public final class MeasurementController {
             activeTool = next;
             pendingPoints.clear();
             statusMessage = next == MeasurementTool.NONE
-                    ? "Select a measurement tool."
+                    ? "请选择测量工具"
                     : hintFor(next);
             notifyChanged();
         }
@@ -67,7 +67,7 @@ public final class MeasurementController {
         }
         if (pickResult == null || pickResult.getIntersectedNode() == null
                 || pickResult.getIntersectedPoint() == null) {
-            statusMessage = "Pick a visible model surface.";
+            statusMessage = "请点击可见的模型表面";
             notifyChanged();
             return true;
         }
@@ -76,12 +76,12 @@ public final class MeasurementController {
         if (activeTool == MeasurementTool.TRIANGLE_AREA) {
             MeasurementRecord area = triangleAreaRecord(pickResult, node);
             if (area == null) {
-                statusMessage = "Triangle area requires a picked TriangleMesh face.";
+                statusMessage = "三角面面积需要点击三角面";
                 notifyChanged();
                 return true;
             }
             records.add(area);
-            statusMessage = "Triangle area recorded. Pick another face or choose a tool.";
+            statusMessage = "三角面面积已记录, 可继续点击或选择其他工具";
             notifyChanged();
             return true;
         }
@@ -91,7 +91,7 @@ public final class MeasurementController {
         if (pendingPoints.size() == required) {
             records.add(createRecord(activeTool, pendingPoints));
             pendingPoints.clear();
-            statusMessage = hintFor(activeTool) + " Measurement recorded.";
+            statusMessage = hintFor(activeTool) + " 已记录";
         } else {
             statusMessage = hintFor(activeTool) + " (" + pendingPoints.size() + "/" + required + ")";
         }
@@ -103,7 +103,7 @@ public final class MeasurementController {
         if (!pendingPoints.isEmpty()) {
             pendingPoints.clear();
             statusMessage = activeTool == MeasurementTool.NONE
-                    ? "Select a measurement tool."
+                    ? "请选择测量工具"
                     : hintFor(activeTool);
             notifyChanged();
         }
@@ -120,7 +120,7 @@ public final class MeasurementController {
             records.clear();
             pendingPoints.clear();
             statusMessage = activeTool == MeasurementTool.NONE
-                    ? "Select a measurement tool."
+                    ? "请选择测量工具"
                     : hintFor(activeTool);
             notifyChanged();
         }
@@ -149,7 +149,7 @@ public final class MeasurementController {
         Point3D ab = points.get(1).subtract(points.get(0));
         Point3D ac = points.get(2).subtract(points.get(0));
         double area = ab.crossProduct(ac).magnitude() * 0.5;
-        return new MeasurementRecord("Triangle area", MeasurementTool.TRIANGLE_AREA, points, area);
+        return new MeasurementRecord("三角面面积", MeasurementTool.TRIANGLE_AREA, points, area);
     }
 
     private MeasurementRecord createRecord(MeasurementTool tool, List<Point3D> points) {
@@ -158,17 +158,17 @@ public final class MeasurementController {
         switch (tool) {
             case COORDINATE -> {
                 value = 0.0;
-                label = "Coordinate (" + formatPoint(points.get(0)) + ")";
+                label = "坐标 (" + formatPoint(points.get(0)) + ")";
             }
             case DISTANCE -> {
                 value = points.get(1).distance(points.get(0));
-                label = "Distance";
+                label = "距离";
             }
             case ANGLE -> {
                 Point3D first = points.get(0).subtract(points.get(1));
                 Point3D second = points.get(2).subtract(points.get(1));
                 value = first.angle(second);
-                label = "Angle";
+                label = "角度";
             }
             default -> throw new IllegalArgumentException("Unsupported measurement tool: " + tool);
         }
@@ -190,11 +190,11 @@ public final class MeasurementController {
 
     private static String hintFor(MeasurementTool tool) {
         return switch (tool) {
-            case COORDINATE -> "Pick one point";
-            case DISTANCE -> "Pick two points";
-            case ANGLE -> "Pick three points (middle is vertex)";
-            case TRIANGLE_AREA -> "Pick a triangle face";
-            default -> "Select a measurement tool.";
+            case COORDINATE -> "请点击一个点";
+            case DISTANCE -> "请点击两个点";
+            case ANGLE -> "请点击三个点, 中间点为顶点";
+            case TRIANGLE_AREA -> "请点击一个三角面";
+            default -> "请选择测量工具";
         };
     }
 

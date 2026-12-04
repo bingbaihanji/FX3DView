@@ -62,30 +62,30 @@ public final class ModelWorkspacePanel extends BorderPane {
 
     private final ListView<MeasurementRecord> measurementList = new ListView<>();
 
-    private final Label measurementStatus = new Label("Select a measurement tool.");
+    private final Label measurementStatus = new Label("请选择测量工具");
 
     private final ToggleGroup measurementTools = new ToggleGroup();
 
     private MeasurementController measurementController;
 
     // 模型操作按钮.
-    private final Button hideSelectedButton = new Button("Hide");
+    private final Button hideSelectedButton = new Button("隐藏选中");
 
-    private final Button isolateSelectedButton = new Button("Isolate");
+    private final Button isolateSelectedButton = new Button("隔离选中");
 
-    private final Button restoreVisibilityButton = new Button("Restore");
+    private final Button restoreVisibilityButton = new Button("恢复显示");
 
-    private final CheckBox clipEnabled = new CheckBox("Enabled");
+    private final CheckBox clipEnabled = new CheckBox("启用剖切");
 
     private final ComboBox<ClipAxis> clipAxis = new ComboBox<>();
 
     private final Slider clipPosition = new Slider(0.0, 1.0, 0.5);
 
-    private final CheckBox clipReverse = new CheckBox("Reverse");
+    private final CheckBox clipReverse = new CheckBox("反向剖切");
 
-    private final Button clipReset = new Button("Reset");
+    private final Button clipReset = new Button("重置剖切");
 
-    private final CheckBox clipExtremeConfirmation = new CheckBox("Confirm extreme model clipping");
+    private final CheckBox clipExtremeConfirmation = new CheckBox("确认对极大模型执行剖切");
 
     private final ClipController clipController = new ClipController();
 
@@ -234,16 +234,16 @@ public final class ModelWorkspacePanel extends BorderPane {
 
     // 创建模型, 占位和性能标签页.
     private TabPane createTabs() {
-        Tab modelTab = new Tab("Model", createModelContent());
+        Tab modelTab = new Tab("模型", createModelContent());
         modelTab.setClosable(false);
 
-        Tab measureTab = new Tab("Measure", createMeasureContent());
+        Tab measureTab = new Tab("测量", createMeasureContent());
         measureTab.setClosable(false);
 
-        Tab clipTab = new Tab("Clip", createClipContent());
+        Tab clipTab = new Tab("剖切", createClipContent());
         clipTab.setClosable(false);
 
-        Tab performanceTab = new Tab("Performance", createPerformanceContent());
+        Tab performanceTab = new Tab("性能", createPerformanceContent());
         performanceTab.setClosable(false);
 
         TabPane tabs = new TabPane(modelTab, measureTab, clipTab, performanceTab);
@@ -269,22 +269,22 @@ public final class ModelWorkspacePanel extends BorderPane {
     private VBox createUnavailableContent() {
         VBox content = new VBox();
         content.setPadding(new Insets(12.0));
-        content.getChildren().add(new Label("Unavailable"));
+        content.getChildren().add(new Label("暂不可用"));
         return content;
     }
 
     private VBox createMeasureContent() {
         VBox content = new VBox(8.0);
         content.setPadding(new Insets(10.0));
-        RadioButton none = measurementRadio("None", MeasurementTool.NONE);
-        RadioButton coordinate = measurementRadio("Coordinate", MeasurementTool.COORDINATE);
-        RadioButton distance = measurementRadio("Distance", MeasurementTool.DISTANCE);
-        RadioButton angle = measurementRadio("Angle", MeasurementTool.ANGLE);
-        RadioButton area = measurementRadio("Triangle area", MeasurementTool.TRIANGLE_AREA);
+        RadioButton none = measurementRadio("无", MeasurementTool.NONE);
+        RadioButton coordinate = measurementRadio("坐标", MeasurementTool.COORDINATE);
+        RadioButton distance = measurementRadio("距离", MeasurementTool.DISTANCE);
+        RadioButton angle = measurementRadio("角度", MeasurementTool.ANGLE);
+        RadioButton area = measurementRadio("三角面面积", MeasurementTool.TRIANGLE_AREA);
         none.setSelected(true);
         content.getChildren().add(new VBox(4.0, none, coordinate, distance, angle, area));
         measurementStatus.setWrapText(true);
-        measurementList.setPlaceholder(new Label("No measurements"));
+        measurementList.setPlaceholder(new Label("暂无测量记录"));
         measurementList.setCellFactory(list -> new ListCell<>() {
             @Override
             protected void updateItem(MeasurementRecord record, boolean empty) {
@@ -301,13 +301,13 @@ public final class ModelWorkspacePanel extends BorderPane {
             }
         });
         VBox.setVgrow(measurementList, Priority.ALWAYS);
-        Button delete = new Button("Delete selected");
+        Button delete = new Button("删除选中");
         delete.setOnAction(event -> {
             if (measurementController != null) {
                 measurementController.deleteRecord(measurementList.getSelectionModel().getSelectedItem());
             }
         });
-        Button clear = new Button("Clear all");
+        Button clear = new Button("清空全部");
         clear.setOnAction(event -> {
             if (measurementController != null) {
                 measurementController.clearRecords();
@@ -339,8 +339,8 @@ public final class ModelWorkspacePanel extends BorderPane {
             clipController.reset();
             syncClipControls();
         });
-        content.getChildren().addAll(clipEnabled, new Label("Axis"), clipAxis,
-                new Label("Position"), clipPosition, clipReverse, clipExtremeConfirmation, clipReset);
+        content.getChildren().addAll(clipEnabled, new Label("剖切轴"), clipAxis,
+                new Label("剖切位置"), clipPosition, clipReverse, clipExtremeConfirmation, clipReset);
         return content;
     }
 
@@ -411,15 +411,15 @@ public final class ModelWorkspacePanel extends BorderPane {
         grid.setPadding(new Insets(12.0));
         grid.setHgap(8.0);
         grid.setVgap(8.0);
-        addPerformanceRow(grid, 0, "Source");
-        addPerformanceRow(grid, 1, "Size");
-        addPerformanceRow(grid, 2, "Meshes");
-        addPerformanceRow(grid, 3, "Vertices");
-        addPerformanceRow(grid, 4, "Faces");
-        addPerformanceRow(grid, 5, "Objects");
-        addPerformanceRow(grid, 6, "Groups");
-        addPerformanceRow(grid, 7, "Materials");
-        addPerformanceRow(grid, 8, "Protection");
+        addPerformanceRow(grid, 0, "来源");
+        addPerformanceRow(grid, 1, "文件大小");
+        addPerformanceRow(grid, 2, "网格数");
+        addPerformanceRow(grid, 3, "顶点数");
+        addPerformanceRow(grid, 4, "面数");
+        addPerformanceRow(grid, 5, "对象数");
+        addPerformanceRow(grid, 6, "组数");
+        addPerformanceRow(grid, 7, "材质数");
+        addPerformanceRow(grid, 8, "性能等级");
         return grid;
     }
 
@@ -462,18 +462,18 @@ public final class ModelWorkspacePanel extends BorderPane {
         }
 
         hierarchy.forEach((objectName, groups) -> {
-            TreeItem<WorkspaceEntry> objectItem = new TreeItem<>(new WorkspaceEntry("Object: " + objectName, null));
+                TreeItem<WorkspaceEntry> objectItem = new TreeItem<>(new WorkspaceEntry("对象: " + objectName, null));
             root.getChildren().add(objectItem);
             groups.forEach((groupName, materials) -> {
-                TreeItem<WorkspaceEntry> groupItem = new TreeItem<>(new WorkspaceEntry("Group: " + groupName, null));
+                TreeItem<WorkspaceEntry> groupItem = new TreeItem<>(new WorkspaceEntry("组: " + groupName, null));
                 objectItem.getChildren().add(groupItem);
                 materials.forEach((materialName, meshes) -> {
                     TreeItem<WorkspaceEntry> materialItem = new TreeItem<>(
-                            new WorkspaceEntry("Material: " + materialName, null));
+                            new WorkspaceEntry("材质: " + materialName, null));
                     groupItem.getChildren().add(materialItem);
                     for (ModelMesh mesh : meshes) {
                         TreeItem<WorkspaceEntry> meshItem = new TreeItem<>(
-                                new WorkspaceEntry("Mesh: " + mesh.getId(), mesh.getId()));
+                                new WorkspaceEntry("网格: " + mesh.getId(), mesh.getId()));
                         materialItem.getChildren().add(meshItem);
                         meshItemsById.put(mesh.getId(), meshItem);
                     }
@@ -567,15 +567,15 @@ public final class ModelWorkspacePanel extends BorderPane {
             performanceValues.values().forEach(label -> label.setText("--"));
             return;
         }
-        performanceValues.get("Source").setText(documentName(document));
-        performanceValues.get("Size").setText(formatBytes(document.getPreflight().fileSizeBytes()));
-        performanceValues.get("Meshes").setText(Integer.toString(document.getMeshes().size()));
-        performanceValues.get("Vertices").setText(String.format("%,d", document.getPreflight().vertices()));
-        performanceValues.get("Faces").setText(String.format("%,d", document.getPreflight().faces()));
-        performanceValues.get("Objects").setText(String.format("%,d", document.getPreflight().objects()));
-        performanceValues.get("Groups").setText(String.format("%,d", document.getPreflight().groups()));
-        performanceValues.get("Materials").setText(String.format("%,d", document.getPreflight().materials()));
-        performanceValues.get("Protection").setText(document.getPreflight().capability().name());
+        performanceValues.get("来源").setText(documentName(document));
+        performanceValues.get("文件大小").setText(formatBytes(document.getPreflight().fileSizeBytes()));
+        performanceValues.get("网格数").setText(Integer.toString(document.getMeshes().size()));
+        performanceValues.get("顶点数").setText(String.format("%,d", document.getPreflight().vertices()));
+        performanceValues.get("面数").setText(String.format("%,d", document.getPreflight().faces()));
+        performanceValues.get("对象数").setText(String.format("%,d", document.getPreflight().objects()));
+        performanceValues.get("组数").setText(String.format("%,d", document.getPreflight().groups()));
+        performanceValues.get("材质数").setText(String.format("%,d", document.getPreflight().materials()));
+        performanceValues.get("性能等级").setText(capabilityLabel(document.getPreflight().capability()));
     }
 
     // 返回适用于面板显示的源文件名称.
@@ -601,6 +601,14 @@ public final class ModelWorkspacePanel extends BorderPane {
             return String.format("%.1f KB", bytes / 1024.0);
         }
         return String.format("%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private String capabilityLabel(com.bingbaihanji.workspace.ModelCapability capability) {
+        return switch (capability) {
+            case NORMAL -> "普通";
+            case LARGE -> "大型模型";
+            case EXTREME -> "极大模型";
+        };
     }
 
     // 将拾取到的树叶滚动到可见区域.

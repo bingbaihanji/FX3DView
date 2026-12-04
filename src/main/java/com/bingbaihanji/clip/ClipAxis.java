@@ -2,9 +2,9 @@ package com.bingbaihanji.clip;
 
 /** Axis used by the single-plane clipping tool. */
 public enum ClipAxis {
-    X("X"),
-    Y("Y"),
-    Z("Z");
+    X("X 轴"),
+    Y("Y 轴"),
+    Z("Z 轴");
 
     private final String label;
 
