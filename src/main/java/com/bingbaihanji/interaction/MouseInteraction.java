@@ -165,11 +165,6 @@ public class MouseInteraction {
         if (me.getButton() != MouseButton.PRIMARY) {
             return;
         }
-        // Ignore the second click of a double click so selection stays stable.
-        if (me.getClickCount() > 1) {
-            me.consume();
-            return;
-        }
 
         PickResult pickResult = me.getPickResult();
 
@@ -193,12 +188,8 @@ public class MouseInteraction {
                 pickingController.highlightPickedMesh(mesh);
                 pickingController.togglePickedWireframe();
             }
-            // Ctrl 改变选中.
+            // Ctrl 才执行选中拾取.
             else if (ctrl) {
-                pickingController.highlightPickedMesh(mesh);
-            }
-            // 普通左键直接拾取.
-            else {
                 pickingController.highlightPickedMesh(mesh);
             }
 
@@ -206,8 +197,8 @@ public class MouseInteraction {
             return;
         }
 
-        // === 情况 2: 点在空白处, 普通左键或 Ctrl 取消选中 ===
-        if (!me.isShiftDown()) {
+        // === 情况 2: 点在空白处, Ctrl 取消选中 ===
+        if (me.isControlDown()) {
             pickingController.clearPickedMesh();
             me.consume();
         }
