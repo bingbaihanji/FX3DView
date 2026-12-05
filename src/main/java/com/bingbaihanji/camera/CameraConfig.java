@@ -42,8 +42,20 @@ public final class CameraConfig {
      */
     public static final double INITIAL_Y_ANGLE = 0.0;
 
-    // 模型离 camera 最近的距离
-    public static final double MODEL_NEAR_CLIP = -8.0;
+    /**
+     * 滚轮放大允许的相机最大 Z 位置, 与模型几何中心重合.
+     */
+    public static final double MAX_ZOOM_Z = 0.0;
+
+    /**
+     * 缩放时近裁剪面与相机到中心距离的比例.
+     */
+    public static final double ZOOM_NEAR_FACTOR = 0.1;
+
+    /**
+     * 缩放时允许的最小近裁剪面.
+     */
+    public static final double MIN_ZOOM_NEAR_CLIP = 0.0001;
 
     /**
      * 私有构造函数,防止实例化

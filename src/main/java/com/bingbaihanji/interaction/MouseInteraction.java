@@ -238,6 +238,6 @@ public class MouseInteraction {
         double newZ = cameraSystem.getCamera().getTranslateZ()
                 - delta * InteractionConfig.MOUSE_SPEED * 0.1 * factor;
         newZ = Math.min(newZ, cameraSystem.getZoomClampZ());
-        cameraSystem.getCamera().setTranslateZ(newZ);
+        CameraSystem.applyZoomClip(cameraSystem.getCamera(), newZ);
     }
 }

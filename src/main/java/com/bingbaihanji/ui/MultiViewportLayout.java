@@ -91,9 +91,6 @@ public class MultiViewportLayout extends GridPane {
     // 视口 1-3 的独立相机(视口0复用 CameraSystem 的主相机)
     private final PerspectiveCamera[] subCameras = new PerspectiveCamera[NUM_VIEWPORTS - 1];
 
-    // 每个视口的滚轮缩放钳位 Z.
-    private final double[] zoomClampZ = new double[NUM_VIEWPORTS];
-
     private final Group[] cameraGroups = new Group[NUM_VIEWPORTS - 1];
 
     // ==================== 交互状态(视口 1-3 的内联交互) ====================
@@ -179,9 +176,6 @@ public class MultiViewportLayout extends GridPane {
         // 2×2 网格布局, 2px 间隙.
         setHgap(2);
         setVgap(2);
-        for (int i = 0; i < NUM_VIEWPORTS; i++) {
-            zoomClampZ[i] = CameraConfig.MODEL_NEAR_CLIP;
-        }
 
         for (int i = 0; i < 2; i++) {
             ColumnConstraints cc = new ColumnConstraints();
@@ -415,8 +409,8 @@ public class MultiViewportLayout extends GridPane {
             double delta = e.getDeltaY();
             PerspectiveCamera cam = subCameras[gIdx];
             double newZ = cam.getTranslateZ() - delta * InteractionConfig.MOUSE_SPEED * 0.1;
-            newZ = Math.max(-500.0, Math.min(zoomClampZ[idx], newZ));
-            cam.setTranslateZ(newZ);
+            newZ = Math.max(-500.0, Math.min(CameraConfig.MAX_ZOOM_Z, newZ));
+            CameraSystem.applyZoomClip(cam, newZ);
         });
     }
 
@@ -765,7 +759,6 @@ public class MultiViewportLayout extends GridPane {
                 subCameras[gIdx].setTranslateZ(CameraConfig.INITIAL_DISTANCE);
                 subCameras[gIdx].setNearClip(CameraConfig.NEAR_CLIP);
                 subCameras[gIdx].setFarClip(CameraConfig.FAR_CLIP);
-                zoomClampZ[idx] = CameraConfig.MODEL_NEAR_CLIP;
             }
 
             // 重置模型平移
@@ -846,7 +839,6 @@ public class MultiViewportLayout extends GridPane {
             camera.setNearClip(Math.max(0.000001,
                     Math.min(CameraConfig.NEAR_CLIP, distance - radius * 1.2)));
             camera.setFarClip(Math.max(CameraConfig.FAR_CLIP, distance + radius * 1.5));
-            zoomClampZ[g + 1] = -Math.max(0.01, Math.min(8.0, distance * 0.9));
         }
 
         for (Group container : modelContainers) {

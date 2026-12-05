@@ -133,7 +133,7 @@ void updateFromAffine();
 - 功能入口：导入/清空模型、截图、背景色、光照、着色模式、点云、包围盒、法线显示、背面剔除、模型信息面板、预设视角、正交投影、多视口、重置视角、切换旋转引擎；“视图”菜单另有切换主题。
 - 工作台主题：`src/main/resources/css/workspace-theme.css` + `theme-dark/theme-light` 样式类；`ModelWorkspacePanel.applyTheme` 只切换样式类，`ViewingAxes` 画布背景和测量 overlay 颜色也随主题变化。
 - `KeyboardInteraction` 快捷键：Z 重置视角（重置后重新 fit 当前模型）、X 切换坐标轴、V 切换模型显隐、Space 自动旋转、R 随机旋转、M 切换多视口。
-- `MouseInteraction`：左键拖拽 ArcBall 旋转（Ctrl 减速）、右键拖拽平移（Ctrl 减速 / Shift 加速）、滚轮缩放（动态钳位，Shift 加速）、Ctrl+滚轮调 FOV、Ctrl+左键拾取（Shift 切换线框）。普通左键点击只消费事件，不执行拾取。
+- `MouseInteraction`：左键拖拽 ArcBall 旋转（Ctrl 减速）、右键拖拽平移（Ctrl 减速 / Shift 加速）、滚轮缩放（最大放大到模型几何中心，Shift 加速，近裁剪面随缩放距离调整）、Ctrl+滚轮调 FOV、Ctrl+左键拾取（Shift 切换线框）。普通左键点击只消费事件，不执行拾取。
 - `StatusBar` 显示 FPS、顶点/面/尺寸、相机 Z、旋转策略，以及加载进度与取消按钮。
 - 加载失败和不支持格式通过 `ModelLoadService.onLoadFailed` 与 `DragDropHandler.onUnsupportedFile` 弹出提示。
 
@@ -151,7 +151,7 @@ void updateFromAffine();
 
 ### 配置类
 
-`CameraConfig` 和 `InteractionConfig` 为常量持有类（私有构造器）。需要调整缩放速度、旋转阻尼、自动旋转速度、FOV 范围等参数时修改这两个文件。
+`CameraConfig` 和 `InteractionConfig` 为常量持有类（私有构造器）。需要调整缩放速度、旋转阻尼、自动旋转速度、FOV 范围、最大放大位置（`MAX_ZOOM_Z`）等参数时修改这两个文件。
 
 ### 生命周期管理
 

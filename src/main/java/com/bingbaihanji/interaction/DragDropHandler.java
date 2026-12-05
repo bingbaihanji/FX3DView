@@ -37,10 +37,7 @@ public class DragDropHandler implements Lifecycle {
     private Consumer<File> onUnsupportedFile;
 
     /**
-     * @param world            世界Group(用于添加moleculeGroup)
-     * @param moleculeGroup    模型Group(模型挂载点)
-     * @param onModelLoaded    模型加载完成回调(可null)
-     * @param onTaskCreated    加载任务创建回调,用于UI绑定进度条(可null,在FX线程调用)
+     * @param  modelLoadService   模型加载协调器.
      * @param importerRegistry 导入器注册表,按扩展名获取 Importer 实例
      */
     public DragDropHandler(ModelLoadService modelLoadService, ImporterRegistry importerRegistry) {

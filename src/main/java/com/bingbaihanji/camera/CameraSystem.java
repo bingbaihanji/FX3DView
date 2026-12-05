@@ -69,9 +69,6 @@ public class CameraSystem {
      */
     private RotationStrategy rotationStrategy;
 
-    // 最近一次 fit-to-view 的相机距离.
-    private double fitDistance = Math.abs(CameraConfig.INITIAL_DISTANCE);
-
     /**
      * 构造函数
      *
@@ -90,6 +87,24 @@ public class CameraSystem {
         buildCameraHierarchy();
         configureCameraTransforms();
         initializeCameraParameters();
+    }
+
+    /**
+     * 应用滚轮缩放后的相机 Z 与近裁剪面.
+     * <p>
+     * 相机靠近模型中心时同步缩小近裁剪面, 避免模型表面被裁掉;
+     * 远离时近裁剪面逐渐恢复到默认值.
+     * </p>
+     *
+     * @param camera 透视相机
+     * @param newZ 新的相机 translateZ
+     */
+    public static void applyZoomClip(PerspectiveCamera camera, double newZ) {
+        camera.setTranslateZ(newZ);
+        double nearClip = Math.max(CameraConfig.MIN_ZOOM_NEAR_CLIP,
+                Math.min(CameraConfig.NEAR_CLIP,
+                        Math.abs(newZ) * CameraConfig.ZOOM_NEAR_FACTOR));
+        camera.setNearClip(nearClip);
     }
 
     /**
@@ -140,7 +155,6 @@ public class CameraSystem {
         cameraTransform2.translate.setX(0.0);
         cameraTransform2.translate.setY(0.0);
         camera.setTranslateZ(CameraConfig.INITIAL_DISTANCE);
-        fitDistance = Math.abs(CameraConfig.INITIAL_DISTANCE);
         rotationStrategy.reset(
                 CameraConfig.INITIAL_X_ANGLE,
                 CameraConfig.INITIAL_Y_ANGLE
@@ -150,15 +164,14 @@ public class CameraSystem {
     /**
      * 返回滚轮缩放的最近 Z 钳位值.
      * <p>
-     * fit-to-view 后相机距离可能小于固定的 MODEL_NEAR_CLIP.
-     * 使用 fit 距离按比例计算钳位, 避免小模型滚动时跳到 -8.
+     * 模型加载后已居中到原点, 相机最大放大位置设为模型中心 (translateZ = 0).
+     * 不允许相机越过中心进入模型背面.
      * </p>
      *
-     * @return 相机 translateZ 允许的最小值 (最靠近原点)
+     * @return 相机 translateZ 允许的最大值 (最靠近原点)
      */
     public double getZoomClampZ() {
-        double minDistance = Math.max(0.01, Math.min(8.0, fitDistance * 0.9));
-        return -minDistance;
+        return CameraConfig.MAX_ZOOM_Z;
     }
 
     /**
@@ -193,7 +206,6 @@ public class CameraSystem {
 
         double fovRad = Math.toRadians(camera.getFieldOfView());
         double distance = radius / Math.sin(fovRad / 2.0) * CameraConfig.FIT_MARGIN;
-        fitDistance = distance;
 
         // 重新居中模型, 避免上一次平移残留导致 fit 后仍偏出视野.
         cameraTransform2.translate.setX(0.0);
