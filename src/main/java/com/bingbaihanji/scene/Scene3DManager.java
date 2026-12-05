@@ -49,12 +49,12 @@ public class Scene3DManager {
      */
     private final Group normalGroup;
 
-    private boolean normalsBuilt;
-
     /**
      * 辅助视图旋转变换
      */
     private final Affine viewingRotate = new Affine();
+
+    private boolean normalsBuilt;
 
     /**
      * 构造函数

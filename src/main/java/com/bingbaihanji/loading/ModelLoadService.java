@@ -96,6 +96,58 @@ public class ModelLoadService implements Lifecycle {
     }
 
     /**
+     * 兼容旧调用点的一次性加载入口.新代码优先使用每个窗口独立的实例方法.
+     */
+    public static Task<Group> loadModelFile(File file, Group world, Group moleculeGroup,
+                                            Runnable onLoaded, Consumer<Task<Group>> onTaskCreated,
+                                            ImporterRegistry registry) {
+        ModelLoadService service = new ModelLoadService(
+                world, moleculeGroup, registry, null, onLoaded, onTaskCreated);
+        return service.load(file);
+    }
+
+    // Scans source declarations before parsing so capability decisions use the original OBJ structure.
+    private static ModelPreflight scanObjPreflight(File file, Task<?> task) throws IOException, InterruptedException {
+        long fileSizeBytes = Files.size(file.toPath());
+        int vertices = 0;
+        int faces = 0;
+        int objects = 0;
+        int groups = 0;
+        int materials = 0;
+
+        try (BufferedReader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (task.isCancelled() || Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException("OBJ preflight scan was cancelled");
+                }
+
+                String declaration = line.trim();
+                if (declaration.startsWith("v ")) {
+                    vertices++;
+                } else if (declaration.startsWith("f ")) {
+                    faces++;
+                } else if (declaration.startsWith("o ")) {
+                    objects++;
+                } else if (declaration.equals("g") || declaration.startsWith("g ")) {
+                    groups++;
+                } else if (declaration.startsWith("usemtl ")) {
+                    materials++;
+                }
+            }
+        }
+        return new ModelPreflight(fileSizeBytes, vertices, faces, objects, groups, materials,
+                ModelPreflight.determineCapability(fileSizeBytes, faces));
+    }
+
+    // Stops a cancelled task before parsing or adapting results that must be ignored.
+    private static void checkCancelled(Task<?> task) throws InterruptedException {
+        if (task.isCancelled() || Thread.currentThread().isInterrupted()) {
+            throw new InterruptedException("Model load was cancelled");
+        }
+    }
+
+    /**
      * ��ȡ��ǰ���ڰ�װ��ģ�͹�����.
      *
      * @return ���ڼ��سɹ���ʱ���µ�ģ�͹�����
@@ -118,17 +170,6 @@ public class ModelLoadService implements Lifecycle {
      */
     public void clearCurrentScene() {
         currentScene = null;
-    }
-
-    /**
-     * 兼容旧调用点的一次性加载入口.新代码优先使用每个窗口独立的实例方法.
-     */
-    public static Task<Group> loadModelFile(File file, Group world, Group moleculeGroup,
-                                            Runnable onLoaded, Consumer<Task<Group>> onTaskCreated,
-                                            ImporterRegistry registry) {
-        ModelLoadService service = new ModelLoadService(
-                world, moleculeGroup, registry, null, onLoaded, onTaskCreated);
-        return service.load(file);
     }
 
     /**
@@ -266,47 +307,6 @@ public class ModelLoadService implements Lifecycle {
         };
     }
 
-    // Scans source declarations before parsing so capability decisions use the original OBJ structure.
-    private static ModelPreflight scanObjPreflight(File file, Task<?> task) throws IOException, InterruptedException {
-        long fileSizeBytes = Files.size(file.toPath());
-        int vertices = 0;
-        int faces = 0;
-        int objects = 0;
-        int groups = 0;
-        int materials = 0;
-
-        try (BufferedReader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (task.isCancelled() || Thread.currentThread().isInterrupted()) {
-                    throw new InterruptedException("OBJ preflight scan was cancelled");
-                }
-
-                String declaration = line.trim();
-                if (declaration.startsWith("v ")) {
-                    vertices++;
-                } else if (declaration.startsWith("f ")) {
-                    faces++;
-                } else if (declaration.startsWith("o ")) {
-                    objects++;
-                } else if (declaration.equals("g") || declaration.startsWith("g ")) {
-                    groups++;
-                } else if (declaration.startsWith("usemtl ")) {
-                    materials++;
-                }
-            }
-        }
-        return new ModelPreflight(fileSizeBytes, vertices, faces, objects, groups, materials,
-                ModelPreflight.determineCapability(fileSizeBytes, faces));
-    }
-
-    // Stops a cancelled task before parsing or adapting results that must be ignored.
-    private static void checkCancelled(Task<?> task) throws InterruptedException {
-        if (task.isCancelled() || Thread.currentThread().isInterrupted()) {
-            throw new InterruptedException("Model load was cancelled");
-        }
-    }
-
     // Adapts and retains a result only while its task is the active, uncancelled load.
     private SceneModelAdapter.AdaptedScene adaptCurrentDocument(Task<Group> task, ModelDocument document)
             throws InterruptedException {
@@ -329,9 +329,6 @@ public class ModelLoadService implements Lifecycle {
         if (currentTask != task || task.isCancelled() || Thread.currentThread().isInterrupted()) {
             throw new InterruptedException("Model load was cancelled");
         }
-    }
-
-    private record PendingModel(ModelDocument document, SceneModelAdapter.AdaptedScene scene) {
     }
 
     private void installModel(Group model) {
@@ -373,5 +370,8 @@ public class ModelLoadService implements Lifecycle {
             task.cancel();
         }
         currentTask = null;
+    }
+
+    private record PendingModel(ModelDocument document, SceneModelAdapter.AdaptedScene scene) {
     }
 }

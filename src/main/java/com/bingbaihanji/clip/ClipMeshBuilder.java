@@ -19,6 +19,38 @@ import java.util.Objects;
  */
 public final class ClipMeshBuilder {
 
+    // Returns true when the signed distance is on the visible side.
+    private static boolean isVisible(double distance, boolean reversed) {
+        return reversed ? distance <= 0.0 : distance >= 0.0;
+    }
+
+    // Appends one output triangle.
+    private static void appendFace(IntArrayBuilder faces, Vertex a, Vertex b, Vertex c) {
+        faces.add(a.pointIndex());
+        faces.add(a.texCoordIndex());
+        faces.add(b.pointIndex());
+        faces.add(b.texCoordIndex());
+        faces.add(c.pointIndex());
+        faces.add(c.texCoordIndex());
+    }
+
+    // Returns a valid texcoord index or 0 when the source index is invalid.
+    private static int safeTexCoordIndex(int texCoordIndex, float[] texCoords) {
+        return texCoordIndex >= 0 && texCoordIndex * 2 + 1 < texCoords.length ? texCoordIndex : 0;
+    }
+
+    private static float[] toArray(ObservableFloatArray values) {
+        float[] result = new float[values.size()];
+        values.toArray(result);
+        return result;
+    }
+
+    private static int[] toArray(ObservableIntegerArray values) {
+        int[] result = new int[values.size()];
+        values.toArray(result);
+        return result;
+    }
+
     /**
      * Builds a mesh with the visible part of the source geometry.
      *
@@ -151,26 +183,6 @@ public final class ClipMeshBuilder {
         return new Vertex(pointIndex, texCoordIndex);
     }
 
-    // Returns true when the signed distance is on the visible side.
-    private static boolean isVisible(double distance, boolean reversed) {
-        return reversed ? distance <= 0.0 : distance >= 0.0;
-    }
-
-    // Appends one output triangle.
-    private static void appendFace(IntArrayBuilder faces, Vertex a, Vertex b, Vertex c) {
-        faces.add(a.pointIndex());
-        faces.add(a.texCoordIndex());
-        faces.add(b.pointIndex());
-        faces.add(b.texCoordIndex());
-        faces.add(c.pointIndex());
-        faces.add(c.texCoordIndex());
-    }
-
-    // Returns a valid texcoord index or 0 when the source index is invalid.
-    private static int safeTexCoordIndex(int texCoordIndex, float[] texCoords) {
-        return texCoordIndex >= 0 && texCoordIndex * 2 + 1 < texCoords.length ? texCoordIndex : 0;
-    }
-
     // Fallback for non-POINT_TEXCOORD formats: retain only triangles fully on the visible side.
     private TriangleMesh buildWholeTriangles(TriangleMesh source, ClipAxis axis,
                                              double plane, boolean reversed) {
@@ -238,24 +250,14 @@ public final class ClipMeshBuilder {
         return mesh;
     }
 
-    private static float[] toArray(ObservableFloatArray values) {
-        float[] result = new float[values.size()];
-        values.toArray(result);
-        return result;
-    }
-
-    private static int[] toArray(ObservableIntegerArray values) {
-        int[] result = new int[values.size()];
-        values.toArray(result);
-        return result;
-    }
-
     private record Vertex(int pointIndex, int texCoordIndex) {
     }
 
     // Growable float array used while rebuilding clipped geometry.
     private static final class FloatArrayBuilder {
+
         private float[] data;
+
         private int size;
 
         private FloatArrayBuilder(int initialCapacity) {
@@ -291,7 +293,9 @@ public final class ClipMeshBuilder {
 
     // Growable int array used while rebuilding clipped geometry.
     private static final class IntArrayBuilder {
+
         private int[] data;
+
         private int size;
 
         private IntArrayBuilder(int initialCapacity) {

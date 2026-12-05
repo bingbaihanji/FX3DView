@@ -7,7 +7,6 @@ import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
 import com.bingbaihanji.view.ViewingAxes;
 import com.bingbaihanji.workspace.ModelWorkspace;
-import javafx.scene.shape.TriangleMesh;
 import javafx.geometry.Bounds;
 import javafx.scene.Group;
 import javafx.scene.SceneAntialiasing;
@@ -17,9 +16,10 @@ import javafx.scene.control.MenuBar;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
+import javafx.scene.shape.TriangleMesh;
 
-import java.util.function.Consumer;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * 主布局管理器
@@ -155,6 +155,15 @@ public class MainLayout {
         // 无模型时不占用屏幕宽度，导入成功后由工作台自己显示
         modelWorkspacePanel.setVisible(false);
         modelWorkspacePanel.setManaged(false);
+    }
+
+    private static boolean sameBounds(Bounds a, Bounds b) {
+        return Double.compare(a.getMinX(), b.getMinX()) == 0
+                && Double.compare(a.getMinY(), b.getMinY()) == 0
+                && Double.compare(a.getMinZ(), b.getMinZ()) == 0
+                && Double.compare(a.getWidth(), b.getWidth()) == 0
+                && Double.compare(a.getHeight(), b.getHeight()) == 0
+                && Double.compare(a.getDepth(), b.getDepth()) == 0;
     }
 
     /**
@@ -415,14 +424,5 @@ public class MainLayout {
         }
         multiViewportLayout.fitToView(bounds);
         lastFitBounds = bounds;
-    }
-
-    private static boolean sameBounds(Bounds a, Bounds b) {
-        return Double.compare(a.getMinX(), b.getMinX()) == 0
-                && Double.compare(a.getMinY(), b.getMinY()) == 0
-                && Double.compare(a.getMinZ(), b.getMinZ()) == 0
-                && Double.compare(a.getWidth(), b.getWidth()) == 0
-                && Double.compare(a.getHeight(), b.getHeight()) == 0
-                && Double.compare(a.getDepth(), b.getDepth()) == 0;
     }
 }

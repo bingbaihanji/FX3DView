@@ -96,208 +96,6 @@ public class ModelPresentation {
     }
 
     /**
-     * 设置应用状态前执行的回调（通常用于先重置拾取高亮）
-     */
-    public void setBeforeApply(Runnable beforeApply) {
-        this.beforeApply = beforeApply;
-    }
-
-    /**
-     * 注册一个模型根节点并立即应用当前展示状态
-     */
-    public void registerRoot(Group root) {
-        if (root == null || roots.contains(root)) {
-            return;
-        }
-        roots.add(root);
-        traverseMeshViews(root, mesh -> originalMaterials.putIfAbsent(mesh, mesh.getMaterial()));
-        applyRoot(root);
-    }
-
-    /**
-     * 注销模型根节点，并移除其叠加节点与材质缓存
-     */
-    public void unregisterRoot(Group root) {
-        if (root == null) {
-            return;
-        }
-        removeOverlays(root);
-        roots.remove(root);
-        traverseMeshViews(root, originalMaterials::remove);
-    }
-
-    /**
-     * 新模型安装完成后重置根节点列表与原始材质缓存
-     */
-    public void resetForNewModel(Group modelRoot) {
-        for (Group root : roots) {
-            removeOverlays(root);
-        }
-        roots.clear();
-        originalMaterials.clear();
-        overlaysByRoot.clear();
-        registerRoot(modelRoot);
-    }
-
-    /**
-     * 多视口克隆时获取源 MeshView 的原始材质（未注册时退回当前材质）
-     */
-    public Material originalMaterialOf(MeshView meshView) {
-        Material original = originalMaterials.get(meshView);
-        return original != null ? original : meshView.getMaterial();
-    }
-
-    public void setShadingMode(ShadingMode mode) {
-        if (mode == null || mode == shadingMode.get()) {
-            return;
-        }
-        shadingMode.set(mode);
-        applyAll();
-    }
-
-    public ShadingMode getShadingMode() {
-        return shadingMode.get();
-    }
-
-    public ReadOnlyObjectProperty<ShadingMode> shadingModeProperty() {
-        return shadingMode;
-    }
-
-    public void setCullFaceEnabled(boolean enabled) {
-        if (cullFaceEnabled == enabled) {
-            return;
-        }
-        cullFaceEnabled = enabled;
-        if (beforeApply != null) {
-            beforeApply.run();
-        }
-        CullFace cullFace = enabled ? CullFace.BACK : CullFace.NONE;
-        for (Group root : roots) {
-            traverseMeshViews(root, mesh -> mesh.setCullFace(cullFace));
-        }
-    }
-
-    public boolean isCullFaceEnabled() {
-        return cullFaceEnabled;
-    }
-
-    public void setModelVisible(boolean visible) {
-        if (modelVisible == visible) {
-            return;
-        }
-        modelVisible = visible;
-        if (beforeApply != null) {
-            beforeApply.run();
-        }
-        for (Group root : roots) {
-            root.setVisible(modelVisible);
-        }
-    }
-
-    public boolean isModelVisible() {
-        return modelVisible;
-    }
-
-    public void toggleModelVisibility() {
-        setModelVisible(!modelVisible);
-    }
-
-    /**
-     * 重置为默认展示状态；仍会重新应用一次以清掉线框叠加
-     */
-    public void resetModelState() {
-        shadingMode.set(ShadingMode.TEXTURED);
-        cullFaceEnabled = false;
-        modelVisible = true;
-        applyAll();
-    }
-
-    /**
-     * 把当前状态应用到所有注册的模型根节点
-     */
-    public void applyAll() {
-        if (beforeApply != null) {
-            beforeApply.run();
-        }
-        for (Group root : roots) {
-            applyRoot(root);
-        }
-    }
-
-    private void applyRoot(Group root) {
-        removeOverlays(root);
-        root.setVisible(modelVisible);
-
-        traverseMeshViews(root, mesh -> {
-            // 点云等后添加的 MeshView 在首次应用时补记原始材质
-            originalMaterials.putIfAbsent(mesh, mesh.getMaterial());
-            Material original = originalMaterials.get(mesh);
-            if (original != null) {
-                mesh.setMaterial(original);
-            }
-            mesh.setDrawMode(DrawMode.FILL);
-            mesh.setCullFace(cullFaceEnabled ? CullFace.BACK : CullFace.NONE);
-        });
-
-        switch (shadingMode.get()) {
-            case TEXTURED -> {
-                // 已恢复原始材质，无需额外处理
-            }
-            case SOLID -> traverseMeshViews(root, mesh -> mesh.setMaterial(SOLID_MATERIAL));
-            case WIREFRAME -> traverseMeshViews(root, mesh -> mesh.setDrawMode(DrawMode.LINE));
-            case OVERLAY -> addOverlays(root);
-            case NORMAL_COLOR ->
-                    traverseMeshViews(root, mesh -> mesh.setMaterial(createNormalMaterial(mesh)));
-        }
-    }
-
-    /**
-     * 为每个可见 MeshView 添加一个轻微放大的线框副本
-     * <p>
-     * 先收集目标再添加节点，避免在遍历 children 时修改同一集合。
-     * </p>
-     */
-    private void addOverlays(Group root) {
-        List<MeshView> targets = new ArrayList<>();
-        traverseMeshViews(root, mesh -> {
-            if (mesh.isVisible()) {
-                targets.add(mesh);
-            }
-        });
-
-        List<MeshView> overlays = new ArrayList<>();
-        for (MeshView mesh : targets) {
-            if (!(mesh.getParent() instanceof Group parent)) {
-                continue;
-            }
-            MeshView overlay = new MeshView(mesh.getMesh());
-            overlay.setId(OVERLAY_ID);
-            overlay.setDrawMode(DrawMode.LINE);
-            overlay.setMaterial(OVERLAY_MATERIAL);
-            overlay.setScaleX(1.001);
-            overlay.setScaleY(1.001);
-            overlay.setScaleZ(1.001);
-            overlay.setCullFace(CullFace.NONE);
-            overlay.setMouseTransparent(true);
-            parent.getChildren().add(overlay);
-            overlays.add(overlay);
-        }
-        overlaysByRoot.put(root, overlays);
-    }
-
-    private void removeOverlays(Group root) {
-        List<MeshView> overlays = overlaysByRoot.remove(root);
-        if (overlays == null) {
-            return;
-        }
-        for (MeshView overlay : overlays) {
-            if (overlay.getParent() instanceof Group parent) {
-                parent.getChildren().remove(overlay);
-            }
-        }
-    }
-
-    /**
      * 按平均面法线为整个 MeshView 生成法线颜色材质
      * <p>
      * getNormals() 在 OBJ 导入流程中可能为空，因此直接从面数据计算；
@@ -352,5 +150,206 @@ public class ModelPresentation {
         material.setDiffuseColor(new Color(r, g, b, 1));
         material.setSpecularColor(Color.BLACK);
         return material;
+    }
+
+    /**
+     * 设置应用状态前执行的回调（通常用于先重置拾取高亮）
+     */
+    public void setBeforeApply(Runnable beforeApply) {
+        this.beforeApply = beforeApply;
+    }
+
+    /**
+     * 注册一个模型根节点并立即应用当前展示状态
+     */
+    public void registerRoot(Group root) {
+        if (root == null || roots.contains(root)) {
+            return;
+        }
+        roots.add(root);
+        traverseMeshViews(root, mesh -> originalMaterials.putIfAbsent(mesh, mesh.getMaterial()));
+        applyRoot(root);
+    }
+
+    /**
+     * 注销模型根节点，并移除其叠加节点与材质缓存
+     */
+    public void unregisterRoot(Group root) {
+        if (root == null) {
+            return;
+        }
+        removeOverlays(root);
+        roots.remove(root);
+        traverseMeshViews(root, originalMaterials::remove);
+    }
+
+    /**
+     * 新模型安装完成后重置根节点列表与原始材质缓存
+     */
+    public void resetForNewModel(Group modelRoot) {
+        for (Group root : roots) {
+            removeOverlays(root);
+        }
+        roots.clear();
+        originalMaterials.clear();
+        overlaysByRoot.clear();
+        registerRoot(modelRoot);
+    }
+
+    /**
+     * 多视口克隆时获取源 MeshView 的原始材质（未注册时退回当前材质）
+     */
+    public Material originalMaterialOf(MeshView meshView) {
+        Material original = originalMaterials.get(meshView);
+        return original != null ? original : meshView.getMaterial();
+    }
+
+    public ShadingMode getShadingMode() {
+        return shadingMode.get();
+    }
+
+    public void setShadingMode(ShadingMode mode) {
+        if (mode == null || mode == shadingMode.get()) {
+            return;
+        }
+        shadingMode.set(mode);
+        applyAll();
+    }
+
+    public ReadOnlyObjectProperty<ShadingMode> shadingModeProperty() {
+        return shadingMode;
+    }
+
+    public boolean isCullFaceEnabled() {
+        return cullFaceEnabled;
+    }
+
+    public void setCullFaceEnabled(boolean enabled) {
+        if (cullFaceEnabled == enabled) {
+            return;
+        }
+        cullFaceEnabled = enabled;
+        if (beforeApply != null) {
+            beforeApply.run();
+        }
+        CullFace cullFace = enabled ? CullFace.BACK : CullFace.NONE;
+        for (Group root : roots) {
+            traverseMeshViews(root, mesh -> mesh.setCullFace(cullFace));
+        }
+    }
+
+    public boolean isModelVisible() {
+        return modelVisible;
+    }
+
+    public void setModelVisible(boolean visible) {
+        if (modelVisible == visible) {
+            return;
+        }
+        modelVisible = visible;
+        if (beforeApply != null) {
+            beforeApply.run();
+        }
+        for (Group root : roots) {
+            root.setVisible(modelVisible);
+        }
+    }
+
+    public void toggleModelVisibility() {
+        setModelVisible(!modelVisible);
+    }
+
+    /**
+     * 重置为默认展示状态；仍会重新应用一次以清掉线框叠加
+     */
+    public void resetModelState() {
+        shadingMode.set(ShadingMode.TEXTURED);
+        cullFaceEnabled = false;
+        modelVisible = true;
+        applyAll();
+    }
+
+    /**
+     * 把当前状态应用到所有注册的模型根节点
+     */
+    public void applyAll() {
+        if (beforeApply != null) {
+            beforeApply.run();
+        }
+        for (Group root : roots) {
+            applyRoot(root);
+        }
+    }
+
+    private void applyRoot(Group root) {
+        removeOverlays(root);
+        root.setVisible(modelVisible);
+
+        traverseMeshViews(root, mesh -> {
+            // 点云等后添加的 MeshView 在首次应用时补记原始材质
+            originalMaterials.putIfAbsent(mesh, mesh.getMaterial());
+            Material original = originalMaterials.get(mesh);
+            if (original != null) {
+                mesh.setMaterial(original);
+            }
+            mesh.setDrawMode(DrawMode.FILL);
+            mesh.setCullFace(cullFaceEnabled ? CullFace.BACK : CullFace.NONE);
+        });
+
+        switch (shadingMode.get()) {
+            case TEXTURED -> {
+                // 已恢复原始材质，无需额外处理
+            }
+            case SOLID -> traverseMeshViews(root, mesh -> mesh.setMaterial(SOLID_MATERIAL));
+            case WIREFRAME -> traverseMeshViews(root, mesh -> mesh.setDrawMode(DrawMode.LINE));
+            case OVERLAY -> addOverlays(root);
+            case NORMAL_COLOR -> traverseMeshViews(root, mesh -> mesh.setMaterial(createNormalMaterial(mesh)));
+        }
+    }
+
+    /**
+     * 为每个可见 MeshView 添加一个轻微放大的线框副本
+     * <p>
+     * 先收集目标再添加节点，避免在遍历 children 时修改同一集合。
+     * </p>
+     */
+    private void addOverlays(Group root) {
+        List<MeshView> targets = new ArrayList<>();
+        traverseMeshViews(root, mesh -> {
+            if (mesh.isVisible()) {
+                targets.add(mesh);
+            }
+        });
+
+        List<MeshView> overlays = new ArrayList<>();
+        for (MeshView mesh : targets) {
+            if (!(mesh.getParent() instanceof Group parent)) {
+                continue;
+            }
+            MeshView overlay = new MeshView(mesh.getMesh());
+            overlay.setId(OVERLAY_ID);
+            overlay.setDrawMode(DrawMode.LINE);
+            overlay.setMaterial(OVERLAY_MATERIAL);
+            overlay.setScaleX(1.001);
+            overlay.setScaleY(1.001);
+            overlay.setScaleZ(1.001);
+            overlay.setCullFace(CullFace.NONE);
+            overlay.setMouseTransparent(true);
+            parent.getChildren().add(overlay);
+            overlays.add(overlay);
+        }
+        overlaysByRoot.put(root, overlays);
+    }
+
+    private void removeOverlays(Group root) {
+        List<MeshView> overlays = overlaysByRoot.remove(root);
+        if (overlays == null) {
+            return;
+        }
+        for (MeshView overlay : overlays) {
+            if (overlay.getParent() instanceof Group parent) {
+                parent.getChildren().remove(overlay);
+            }
+        }
     }
 }

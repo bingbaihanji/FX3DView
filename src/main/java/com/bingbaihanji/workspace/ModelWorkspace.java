@@ -12,9 +12,12 @@ import java.util.Set;
 /** 管理活动文档的选择状态, 可见性和单个隔离快照. */
 public final class ModelWorkspace {
 
-    private ModelDocument document;
     private final Set<String> selectedMeshIds = new LinkedHashSet<>();
+
     private final Map<String, Boolean> visibilityByMeshId = new LinkedHashMap<>();
+
+    private ModelDocument document;
+
     private Map<String, Boolean> isolationVisibility;
 
     /**

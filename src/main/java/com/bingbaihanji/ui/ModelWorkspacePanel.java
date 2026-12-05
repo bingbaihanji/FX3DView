@@ -10,24 +10,8 @@ import com.bingbaihanji.workspace.ModelDocument;
 import com.bingbaihanji.workspace.ModelMesh;
 import com.bingbaihanji.workspace.ModelWorkspace;
 import com.bingbaihanji.workspace.SceneModelAdapter;
-import javafx.scene.shape.TriangleMesh;
 import javafx.geometry.Insets;
-import javafx.scene.control.Button;
-import javafx.scene.control.CheckBox;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.ContextMenu;
-import javafx.scene.control.Label;
-import javafx.scene.control.ListCell;
-import javafx.scene.control.ListView;
-import javafx.scene.control.MenuItem;
-import javafx.scene.control.RadioButton;
-import javafx.scene.control.Slider;
-import javafx.scene.control.Tab;
-import javafx.scene.control.TabPane;
-import javafx.scene.control.ToggleGroup;
-import javafx.scene.control.TreeCell;
-import javafx.scene.control.TreeItem;
-import javafx.scene.control.TreeView;
+import javafx.scene.control.*;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.FlowPane;
@@ -35,6 +19,7 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.scene.shape.TriangleMesh;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -68,17 +53,6 @@ public final class ModelWorkspacePanel extends BorderPane {
 
     private final ToggleGroup measurementTools = new ToggleGroup();
 
-    // 页签容器与测量页控件, 用于四视口下禁用测量.
-    private TabPane tabs;
-
-    private VBox measureContent;
-
-    private RadioButton measureNoneButton;
-
-    private boolean measurementAvailable = true;
-
-    private MeasurementController measurementController;
-
     // 模型操作按钮.
     private final Button hideSelectedButton = new Button("隐藏选中");
 
@@ -101,6 +75,17 @@ public final class ModelWorkspacePanel extends BorderPane {
     private final CheckBox clipExtremeConfirmation = new CheckBox("确认对极大模型执行剖切");
 
     private final ClipController clipController = new ClipController();
+
+    // 页签容器与测量页控件, 用于四视口下禁用测量.
+    private TabPane tabs;
+
+    private VBox measureContent;
+
+    private RadioButton measureNoneButton;
+
+    private boolean measurementAvailable = true;
+
+    private MeasurementController measurementController;
 
     // 当前工作区和主场景映射.
     private ModelWorkspace workspace;
@@ -373,6 +358,7 @@ public final class ModelWorkspacePanel extends BorderPane {
         measurementStatus.setWrapText(true);
         measurementList.setPlaceholder(new Label("暂无测量记录"));
         measurementList.setCellFactory(list -> new ListCell<>() {
+
             @Override
             protected void updateItem(MeasurementRecord record, boolean empty) {
                 super.updateItem(record, empty);
@@ -546,6 +532,7 @@ public final class ModelWorkspacePanel extends BorderPane {
 
         modelTree.setCellFactory(tree -> {
             TreeCell<WorkspaceEntry> cell = new TreeCell<>() {
+
                 @Override
                 protected void updateItem(WorkspaceEntry entry, boolean empty) {
                     super.updateItem(entry, empty);
@@ -602,7 +589,7 @@ public final class ModelWorkspacePanel extends BorderPane {
         }
 
         hierarchy.forEach((objectName, groups) -> {
-                TreeItem<WorkspaceEntry> objectItem = new TreeItem<>(new WorkspaceEntry("对象: " + objectName, null));
+            TreeItem<WorkspaceEntry> objectItem = new TreeItem<>(new WorkspaceEntry("对象: " + objectName, null));
             root.getChildren().add(objectItem);
             groups.forEach((groupName, materials) -> {
                 TreeItem<WorkspaceEntry> groupItem = new TreeItem<>(new WorkspaceEntry("组: " + groupName, null));

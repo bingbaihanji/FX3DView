@@ -12,11 +12,17 @@ import java.util.Objects;
 public final class ModelMesh {
 
     private final String id;
+
     private final String objectName;
+
     private final String groupName;
+
     private final String materialName;
+
     private final TriangleMesh mesh;
+
     private final Material material;
+
     private final boolean visible;
 
     /**
@@ -39,6 +45,15 @@ public final class ModelMesh {
         this.mesh = Objects.requireNonNull(mesh, "Mesh cannot be null");
         this.material = Objects.requireNonNull(material, "Material cannot be null");
         this.visible = visible;
+    }
+
+    // 校验文档层级使用的名称.
+    private static String requireText(String value, String label) {
+        String text = Objects.requireNonNull(value, label + " cannot be null").trim();
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException(label + " cannot be blank");
+        }
+        return text;
     }
 
     /**
@@ -102,14 +117,5 @@ public final class ModelMesh {
      */
     public boolean isVisible() {
         return visible;
-    }
-
-    // 校验文档层级使用的名称.
-    private static String requireText(String value, String label) {
-        String text = Objects.requireNonNull(value, label + " cannot be null").trim();
-        if (text.isEmpty()) {
-            throw new IllegalArgumentException(label + " cannot be blank");
-        }
-        return text;
     }
 }

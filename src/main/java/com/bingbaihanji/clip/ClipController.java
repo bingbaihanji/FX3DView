@@ -14,12 +14,19 @@ public final class ClipController {
     private static final Duration LARGE_PREVIEW_DELAY = Duration.millis(120);
 
     private final ClipMeshBuilder meshBuilder;
+
     private final PauseTransition previewTimer = new PauseTransition();
+
     private ModelWorkspace workspace;
+
     private SceneModelAdapter.AdaptedScene scene;
+
     private ClipPlaneState state = ClipPlaneState.reset();
+
     private boolean extremeConfirmed;
+
     private Runnable onPreviewChanged;
+
     private Runnable onApplied;
 
     public ClipController() {

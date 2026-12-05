@@ -44,7 +44,8 @@ public final class ModelDocument {
      * @param meshes parsed mesh metadata
      */
     public ModelDocument(Path sourcePath, ModelPreflight preflight, List<ModelMesh> meshes) {
-        this(null, Objects.requireNonNull(sourcePath, "Source path cannot be null").toAbsolutePath().normalize().toUri(),
+        this(null, Objects.requireNonNull(sourcePath, "Source path cannot be null").toAbsolutePath().normalize()
+                        .toUri(),
                 sourcePath, preflight, meshes);
     }
 
@@ -82,6 +83,47 @@ public final class ModelDocument {
         this.meshesByObjectName = indexByName(this.meshes, ModelMesh::getObjectName);
         this.meshesByGroupName = indexByName(this.meshes, ModelMesh::getGroupName);
         this.meshesByMaterialName = indexByName(this.meshes, ModelMesh::getMaterialName);
+    }
+
+    private static URI toUri(URL sourceUrl) {
+        try {
+            return sourceUrl.toURI();
+        } catch (URISyntaxException ex) {
+            return null;
+        }
+    }
+
+    private static Path toLocalPath(URI sourceUri) {
+        if (sourceUri == null || !"file".equalsIgnoreCase(sourceUri.getScheme())) {
+            return null;
+        }
+        try {
+            return Path.of(sourceUri);
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    private static Map<String, ModelMesh> indexById(List<ModelMesh> meshes) {
+        Map<String, ModelMesh> byId = new LinkedHashMap<>();
+        for (ModelMesh mesh : meshes) {
+            ModelMesh previous = byId.putIfAbsent(mesh.getId(), mesh);
+            if (previous != null) {
+                throw new IllegalArgumentException("Duplicate mesh id: " + mesh.getId());
+            }
+        }
+        return Collections.unmodifiableMap(byId);
+    }
+
+    private static Map<String, List<ModelMesh>> indexByName(List<ModelMesh> meshes,
+                                                            Function<ModelMesh, String> keyMapper) {
+        Map<String, List<ModelMesh>> grouped = new LinkedHashMap<>();
+        for (ModelMesh mesh : meshes) {
+            grouped.computeIfAbsent(keyMapper.apply(mesh), ignored -> new ArrayList<>()).add(mesh);
+        }
+        Map<String, List<ModelMesh>> immutable = new LinkedHashMap<>();
+        grouped.forEach((name, groupedMeshes) -> immutable.put(name, List.copyOf(groupedMeshes)));
+        return Collections.unmodifiableMap(immutable);
     }
 
     /**
@@ -137,46 +179,5 @@ public final class ModelDocument {
 
     public Map<String, List<ModelMesh>> getMeshesByMaterialName() {
         return meshesByMaterialName;
-    }
-
-    private static URI toUri(URL sourceUrl) {
-        try {
-            return sourceUrl.toURI();
-        } catch (URISyntaxException ex) {
-            return null;
-        }
-    }
-
-    private static Path toLocalPath(URI sourceUri) {
-        if (sourceUri == null || !"file".equalsIgnoreCase(sourceUri.getScheme())) {
-            return null;
-        }
-        try {
-            return Path.of(sourceUri);
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
-    }
-
-    private static Map<String, ModelMesh> indexById(List<ModelMesh> meshes) {
-        Map<String, ModelMesh> byId = new LinkedHashMap<>();
-        for (ModelMesh mesh : meshes) {
-            ModelMesh previous = byId.putIfAbsent(mesh.getId(), mesh);
-            if (previous != null) {
-                throw new IllegalArgumentException("Duplicate mesh id: " + mesh.getId());
-            }
-        }
-        return Collections.unmodifiableMap(byId);
-    }
-
-    private static Map<String, List<ModelMesh>> indexByName(List<ModelMesh> meshes,
-                                                              Function<ModelMesh, String> keyMapper) {
-        Map<String, List<ModelMesh>> grouped = new LinkedHashMap<>();
-        for (ModelMesh mesh : meshes) {
-            grouped.computeIfAbsent(keyMapper.apply(mesh), ignored -> new ArrayList<>()).add(mesh);
-        }
-        Map<String, List<ModelMesh>> immutable = new LinkedHashMap<>();
-        grouped.forEach((name, groupedMeshes) -> immutable.put(name, List.copyOf(groupedMeshes)));
-        return Collections.unmodifiableMap(immutable);
     }
 }

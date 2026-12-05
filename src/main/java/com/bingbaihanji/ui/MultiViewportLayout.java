@@ -126,11 +126,6 @@ public class MultiViewportLayout extends GridPane {
     private final List<Group> registeredModelRoots = new ArrayList<>();
 
     /**
-     * 文档原始网格映射，避免从已被剖切的主视口网格克隆。
-     */
-    private Map<String, TriangleMesh> originalMeshesByMeshId = Map.of();
-
-    /**
      * 每个视口的迷你坐标轴指示器(右下角 RGB 三色轴)
      */
     private final MiniAxes[] miniAxes = new MiniAxes[NUM_VIEWPORTS];
@@ -139,6 +134,11 @@ public class MultiViewportLayout extends GridPane {
      * 各视口的环境光引用(用于移除)
      */
     private final AmbientLight[] ambientLights = new AmbientLight[NUM_VIEWPORTS];
+
+    /**
+     * 文档原始网格映射，避免从已被剖切的主视口网格克隆。
+     */
+    private Map<String, TriangleMesh> originalMeshesByMeshId = Map.of();
 
     private int activeViewport = -1;
 

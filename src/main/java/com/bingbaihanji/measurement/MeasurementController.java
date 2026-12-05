@@ -16,12 +16,41 @@ import java.util.function.Function;
 
 /** Coordinates active measurement picks and completed records. */
 public final class MeasurementController {
+
     private final ObservableList<MeasurementRecord> records = FXCollections.observableArrayList();
+
     private final List<Point3D> pendingPoints = new ArrayList<>();
+
     private MeasurementTool activeTool = MeasurementTool.NONE;
+
     private String statusMessage = "请选择测量工具";
+
     private Consumer<MeasurementController> onChanged;
+
     private Function<Point3D, Point3D> worldTransform = point -> point;
+
+    private static int requiredPoints(MeasurementTool tool) {
+        return switch (tool) {
+            case COORDINATE -> 1;
+            case DISTANCE -> 2;
+            case ANGLE -> 3;
+            default -> 1;
+        };
+    }
+
+    private static String hintFor(MeasurementTool tool) {
+        return switch (tool) {
+            case COORDINATE -> "请点击一个点";
+            case DISTANCE -> "请点击两个点";
+            case ANGLE -> "请点击三个点, 中间点为顶点";
+            case TRIANGLE_AREA -> "请点击一个三角面";
+            default -> "请选择测量工具";
+        };
+    }
+
+    private static String formatPoint(Point3D point) {
+        return String.format("%.3f, %.3f, %.3f", point.getX(), point.getY(), point.getZ());
+    }
 
     public MeasurementTool getActiveTool() {
         return activeTool;
@@ -183,29 +212,6 @@ public final class MeasurementController {
 
     private Point3D toWorldPoint(Node node, Point3D localPoint) {
         return worldTransform.apply(node.localToScene(localPoint));
-    }
-
-    private static int requiredPoints(MeasurementTool tool) {
-        return switch (tool) {
-            case COORDINATE -> 1;
-            case DISTANCE -> 2;
-            case ANGLE -> 3;
-            default -> 1;
-        };
-    }
-
-    private static String hintFor(MeasurementTool tool) {
-        return switch (tool) {
-            case COORDINATE -> "请点击一个点";
-            case DISTANCE -> "请点击两个点";
-            case ANGLE -> "请点击三个点, 中间点为顶点";
-            case TRIANGLE_AREA -> "请点击一个三角面";
-            default -> "请选择测量工具";
-        };
-    }
-
-    private static String formatPoint(Point3D point) {
-        return String.format("%.3f, %.3f, %.3f", point.getX(), point.getY(), point.getZ());
     }
 
     private void notifyChanged() {

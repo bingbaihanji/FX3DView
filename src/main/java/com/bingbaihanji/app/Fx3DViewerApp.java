@@ -11,30 +11,30 @@ import com.bingbaihanji.lighting.LightManager;
 import com.bingbaihanji.loading.ImporterRegistry;
 import com.bingbaihanji.loading.ModelLoadService;
 import com.bingbaihanji.loading.ObjImporter;
-import com.bingbaihanji.menu.MenuEvent;
-import com.bingbaihanji.menu.MenuNode;
 import com.bingbaihanji.measurement.MeasurementController;
 import com.bingbaihanji.measurement.MeasurementOverlay;
+import com.bingbaihanji.menu.MenuEvent;
+import com.bingbaihanji.menu.MenuNode;
 import com.bingbaihanji.rotation.QuaternionRotation;
 import com.bingbaihanji.rotation.RotationStrategy;
 import com.bingbaihanji.scene.ModelPresentation;
 import com.bingbaihanji.scene.Scene3DManager;
-import com.bingbaihanji.workspace.ModelCapability;
 import com.bingbaihanji.ui.MainLayout;
 import com.bingbaihanji.ui.ModelWorkspacePanel;
 import com.bingbaihanji.ui.StatusBar;
 import com.bingbaihanji.view.ViewingAxes;
+import com.bingbaihanji.workspace.ModelCapability;
+import javafx.geometry.BoundingBox;
+import javafx.geometry.Bounds;
 import javafx.scene.Scene;
 import javafx.scene.SubScene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
-import javafx.scene.input.KeyCode;
-import javafx.geometry.BoundingBox;
-import javafx.geometry.Bounds;
-import javafx.scene.control.Alert;
 import javafx.scene.image.Image;
+import javafx.scene.input.KeyCode;
 import javafx.scene.paint.Color;
 import javafx.scene.shape.MeshView;
 import javafx.stage.Stage;
@@ -76,6 +76,20 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
     public Fx3DViewerApp(RotationStrategy rotationStrategy, String windowTitle) {
         this.rotationStrategy = rotationStrategy;
         this.windowTitle = windowTitle;
+    }
+
+    // 合并两个包围盒.
+    private static Bounds unionBounds(Bounds current, Bounds next) {
+        if (current == null) {
+            return next;
+        }
+        double minX = Math.min(current.getMinX(), next.getMinX());
+        double minY = Math.min(current.getMinY(), next.getMinY());
+        double minZ = Math.min(current.getMinZ(), next.getMinZ());
+        double maxX = Math.max(current.getMaxX(), next.getMaxX());
+        double maxY = Math.max(current.getMaxY(), next.getMaxY());
+        double maxZ = Math.max(current.getMaxZ(), next.getMaxZ());
+        return new BoundingBox(minX, minY, minZ, maxX - minX, maxY - minY, maxZ - minZ);
     }
 
     @Override
@@ -463,20 +477,6 @@ public class Fx3DViewerApp extends WindowsThemeJavaFXApp {
         if (selectionBounds != null) {
             c.mainLayout.fitToBounds(selectionBounds, true);
         }
-    }
-
-    // 合并两个包围盒.
-    private static Bounds unionBounds(Bounds current, Bounds next) {
-        if (current == null) {
-            return next;
-        }
-        double minX = Math.min(current.getMinX(), next.getMinX());
-        double minY = Math.min(current.getMinY(), next.getMinY());
-        double minZ = Math.min(current.getMinZ(), next.getMinZ());
-        double maxX = Math.max(current.getMaxX(), next.getMaxX());
-        double maxY = Math.max(current.getMaxY(), next.getMaxY());
-        double maxZ = Math.max(current.getMaxZ(), next.getMaxZ());
-        return new BoundingBox(minX, minY, minZ, maxX - minX, maxY - minY, maxZ - minZ);
     }
 
     /**

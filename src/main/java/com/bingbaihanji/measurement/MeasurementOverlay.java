@@ -16,20 +16,43 @@ import java.util.List;
 
 /** Lightweight 3D overlay attached only to the primary scene root. */
 public final class MeasurementOverlay {
+
     private final Group group = new Group();
+
     private final PhongMaterial material = new PhongMaterial(Color.CYAN);
+
     private Node coordinateParent;
+
     private Group modelRoot;
+
     private Color textColor = Color.WHITE;
+
     private List<MeasurementRecord> lastRecords = List.of();
+
     private double markerRadius = 0.01;
+
     private double lineRadius = 0.003;
+
     private double labelFontSize = 0.05;
 
     public MeasurementOverlay() {
         material.setSpecularColor(Color.CYAN.brighter());
         // 测量标记和文字不参与拾取，避免点击 overlay 时又新增一条测量记录。
         group.setMouseTransparent(true);
+    }
+
+    private static Point3D midpoint(Point3D a, Point3D b) {
+        return a.midpoint(b);
+    }
+
+    private static Point3D centroid(List<Point3D> points) {
+        return new Point3D((points.get(0).getX() + points.get(1).getX() + points.get(2).getX()) / 3.0,
+                (points.get(0).getY() + points.get(1).getY() + points.get(2).getY()) / 3.0,
+                (points.get(0).getZ() + points.get(1).getZ() + points.get(2).getZ()) / 3.0);
+    }
+
+    private static String formatValue(double value) {
+        return String.format("%.3f", value);
     }
 
     /**
@@ -107,7 +130,8 @@ public final class MeasurementOverlay {
                     addSegment(points.get(2), points.get(0));
                     addLabel(centroid(points), formatValue(record.value()));
                 }
-                default -> { }
+                default -> {
+                }
             }
         }
     }
@@ -180,19 +204,5 @@ public final class MeasurementOverlay {
         text.setTranslateY(point.getY());
         text.setTranslateZ(point.getZ());
         group.getChildren().add(text);
-    }
-
-    private static Point3D midpoint(Point3D a, Point3D b) {
-        return a.midpoint(b);
-    }
-
-    private static Point3D centroid(List<Point3D> points) {
-        return new Point3D((points.get(0).getX() + points.get(1).getX() + points.get(2).getX()) / 3.0,
-                (points.get(0).getY() + points.get(1).getY() + points.get(2).getY()) / 3.0,
-                (points.get(0).getZ() + points.get(1).getZ() + points.get(2).getZ()) / 3.0);
-    }
-
-    private static String formatValue(double value) {
-        return String.format("%.3f", value);
     }
 }

@@ -32,6 +32,14 @@ public class PickingController {
     // 拾取状态变更后接收稳定网格标识的监听器.
     private Consumer<String> onPickedMeshChanged;
 
+    private static PhongMaterial createSelectedMaterial() {
+        PhongMaterial material = new PhongMaterial();
+        material.setDiffuseColor(Color.DARKORANGE);
+        material.setSpecularColor(Color.DARKORANGE.deriveColor(0, 1.0, 0.6, 1.0));
+        material.setSpecularPower(8);
+        return material;
+    }
+
     /**
      * 单个网格拾取入口；再次点击同一个网格时取消高亮。
      */
@@ -164,14 +172,6 @@ public class PickingController {
             return;
         }
         onPickedMeshChanged.accept(userData instanceof String meshId ? meshId : null);
-    }
-
-    private static PhongMaterial createSelectedMaterial() {
-        PhongMaterial material = new PhongMaterial();
-        material.setDiffuseColor(Color.DARKORANGE);
-        material.setSpecularColor(Color.DARKORANGE.deriveColor(0, 1.0, 0.6, 1.0));
-        material.setSpecularPower(8);
-        return material;
     }
 
     private record PickedMesh(MeshView meshView, Material material,

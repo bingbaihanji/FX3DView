@@ -7,6 +7,7 @@ import java.util.Objects;
 
 /** Immutable completed measurement. Points are expressed in scene/world coordinates. */
 public record MeasurementRecord(String label, MeasurementTool tool, List<Point3D> points, double value) {
+
     public MeasurementRecord {
         label = Objects.requireNonNull(label, "label");
         tool = Objects.requireNonNull(tool, "tool");

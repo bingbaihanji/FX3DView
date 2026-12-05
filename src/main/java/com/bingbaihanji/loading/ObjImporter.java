@@ -350,6 +350,11 @@ public class ObjImporter implements Importer {
             this.debug = debug;
         }
 
+        // Provides the required metadata default for blank OBJ declarations.
+        private static String declarationName(String value) {
+            return value == null || value.isBlank() ? "default" : value;
+        }
+
         void log(String s) {
             if (debug) {
                 System.out.println(s);
@@ -436,14 +441,6 @@ public class ObjImporter implements Importer {
         // Returns the parsed document without exposing it through the legacy Model3D API.
         private ModelDocument getParsedDocument() throws IOException {
             return requireDocument();
-        }
-
-        // Provides the required metadata default for blank OBJ declarations.
-        private static String declarationName(String value) {
-            return value == null || value.isBlank() ? "default" : value;
-        }
-
-        private record MeshMetadata(String objectName, String groupName, String materialName) {
         }
 
         void addMesh(String key) {
@@ -583,7 +580,6 @@ public class ObjImporter implements Importer {
             }
         }
 
-
         /**
          * 解析 OBJ 文件中的纹理坐标 (vertex texture) 数据,并将其转换为程序所需的格式.
          * 纹理坐标通常以 "vt u v" 的形式定义,其中 u,v 为纹理映射的坐标.
@@ -608,7 +604,6 @@ public class ObjImporter implements Importer {
             // 将解析后的纹理坐标添加到 UV 集合中
             uvs.addAll(u, v);
         }
-
 
         /**
          * 解析 OBJ 文件中的面(face)数据,并存储顶点,纹理坐标和法线索引.
@@ -698,7 +693,6 @@ public class ObjImporter implements Importer {
             }
         }
 
-
         private void parseSmoothGroup(String value) {
             currentSmoothGroup = "off".equals(value) ? 0 : Integer.parseInt(value);
         }
@@ -773,6 +767,9 @@ public class ObjImporter implements Importer {
             float y = Float.parseFloat(split[1]);
             float z = Float.parseFloat(split[2]);
             normals.addAll(x, y, z);
+        }
+
+        private record MeshMetadata(String objectName, String groupName, String materialName) {
         }
     }
 
