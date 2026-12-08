@@ -12,8 +12,10 @@ import javafx.scene.transform.Translate;
  */
 public class BoundingBoxRenderer {
 
-    private static final double EDGE_THICKNESS = 0.03;
+    // 包围盒线框粗细
+    private static final double EDGE_THICKNESS = 0.008;
 
+    // // 包围盒线框颜色
     private static final Color EDGE_COLOR = Color.CYAN;
 
     public static Group buildBoundingBox(Bounds bounds) {

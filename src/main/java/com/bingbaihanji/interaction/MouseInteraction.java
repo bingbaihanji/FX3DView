@@ -4,6 +4,7 @@ import com.bingbaihanji.camera.CameraSystem;
 import com.bingbaihanji.measurement.MeasurementController;
 import com.bingbaihanji.view.ViewingAxes;
 import com.bingbaihanji.world.GroupTransform;
+import javafx.geometry.Point2D;
 import javafx.scene.Node;
 import javafx.scene.SubScene;
 import javafx.scene.input.MouseButton;
@@ -83,11 +84,32 @@ public class MouseInteraction {
     }
 
     /**
+     * 将鼠标事件坐标换算到 SubScene 局部坐标.
+     * <p>
+     * getSceneX()/getSceneY() 是基于整个窗口场景的坐标, 而 ArcBall 使用的是
+     * SubScene 的宽高. 左侧工作台显示后 SubScene 会向右偏移, 若继续使用场景坐标,
+     * ArcBall 的旋转中心会向左偏移, 右侧会提前进入球面边界而无法继续旋转.
+     * 因此这里统一转换为 SubScene 局部坐标, 让整个 3D 视口都使用正确的 ArcBall 范围.
+     * </p>
+     *
+     * @param me 鼠标事件
+     */
+    private void updateMousePositionFrom(MouseEvent me) {
+        if (me.getSource() instanceof SubScene subScene) {
+            Point2D local = subScene.sceneToLocal(me.getSceneX(), me.getSceneY());
+            mousePosX = local.getX();
+            mousePosY = local.getY();
+        } else {
+            mousePosX = me.getX();
+            mousePosY = me.getY();
+        }
+    }
+
+    /**
      * 处理鼠标按下事件
      */
     private void handleMousePressed(MouseEvent me) {
-        mousePosX = me.getSceneX();
-        mousePosY = me.getSceneY();
+        updateMousePositionFrom(me);
 
         // 保存当前旋转状态
         cameraSystem.getRotationStrategy().updateFromAffine();
@@ -99,8 +121,7 @@ public class MouseInteraction {
     private void handleMouseDragged(MouseEvent me) {
         mouseOldX = mousePosX;
         mouseOldY = mousePosY;
-        mousePosX = me.getSceneX();
-        mousePosY = me.getSceneY();
+        updateMousePositionFrom(me);
 
         mouseDeltaX = mousePosX - mouseOldX;
         mouseDeltaY = mousePosY - mouseOldY;
